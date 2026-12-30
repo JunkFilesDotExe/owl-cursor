@@ -1,0 +1,35 @@
+[package]
+name = "owl-cursor"
+version = "1.0.0"
+edition = "2021"
+description = "A little owl that lives on your mouse pointer"
+
+[lib]
+name = "owl"
+path = "src/lib.rs"
+
+[[bin]]
+name = "owl-cursor"
+path = "src/main.rs"
+
+[dependencies]
+tiny-skia = { version = "0.12", default-features = false, features = ["std", "simd"] }
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61", features = [
+  "Win32_Foundation", "Win32_Graphics_Gdi", "Win32_Graphics_Dwm", "Win32_System_LibraryLoader",
+  "Win32_System_Threading", "Win32_System_Registry", "Win32_System_Diagnostics_Debug", "Win32_System_Kernel",
+  "Win32_UI_WindowsAndMessaging", "Win32_UI_Shell", "Win32_UI_HiDpi", "Win32_UI_Input", "Win32_UI_Input_KeyboardAndMouse",
+] }
+
+[dev-dependencies]
+tiny-skia = { version = "0.12", features = ["png-format"] }
+
+[build-dependencies]
+embed-resource = "3"
+
+[profile.release]
+opt-level = 3
+lto = true
+codegen-units = 1
+strip = true
