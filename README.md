@@ -1,5 +1,47 @@
 # Owl Cursor
 
-A small owl that lives on your mouse pointer. Windows app, work in progress.
+A small owl that lives on your mouse pointer. For Windows 10 and 11.
 
-Inspired by Cat Cursor by @bitan_builds. The owl, its skeleton and all of the code here are original.
+![The owl walking, flying, clicking, dragging and napping](docs/owl.gif)
+
+It walks, hops or flies after the pointer, stamps on a left click, swats on a right click, somersaults when you scroll, carries what you drag, shrinks over menus, spins its head while Windows is busy, and naps when you stop.
+
+## Use it
+
+Run `owl-cursor.exe`. There is nothing to install. The file is unsigned, so Windows SmartScreen may warn about it.
+
+Right-click the owl's icon near the clock for:
+
+- **Colour:** Midnight, Tawny or Snowy
+- **Size:** Small to Huge
+- **Do a trick**
+- **Ball of yarn:** something to push around
+- **Hide the arrow:** the owl becomes the pointer, and a small orange dot marks the exact click point
+- **Start with Windows:** off unless you turn it on
+- **Pause** and **Quit**
+
+Every click goes through the owl to whatever is under it. The owl steps aside for full-screen games. It never uses the network. It keeps one file, `%APPDATA%\OwlCursor\settings.txt`.
+
+If the arrow ever stays hidden, start the owl again and quit it from its menu, or sign out and in.
+
+## How it moves
+
+There are no drawn frames. The owl is a skeleton in 3D: a body, a head that turns on its own, wings with separate feathers, legs, tail and ear tufts. Each part is a number chasing a target on a damped spring. A move only sets targets ("wing up, head down"), and the springs add the easing, overshoot and swing. That is why any move can interrupt any other without a jump, and why the owl can face any direction.
+
+- `src/rig.rs`: the parts and their springs
+- `src/brain.rs`: what the owl decides to do
+- `src/draw.rs`: turns the skeleton into a picture
+- `src/win/`: the see-through window, tray menu, and the guard that puts the arrow back
+
+## Build
+
+```
+cargo build --release
+cargo test --release
+```
+
+The desktop test moves the real mouse for half a minute. On Linux, `docs/make-demo.sh` renders the clip above.
+
+## Thanks
+
+The idea comes from Cat Cursor by @bitan_builds. The owl, its skeleton and the code are original.

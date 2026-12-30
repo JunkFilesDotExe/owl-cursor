@@ -20,7 +20,7 @@ channels! {
     YAW    = 11.0, 0.80,  0.0;   // which way the body faces: 0 = viewer, + = screen right
     PITCH  = 14.0, 0.65,  0.06;  // lean forward
     ROLL   = 16.0, 0.55,  0.0;   // lean sideways
-    TUMBLE = 15.0, 0.85,  0.0;   // somersault
+    TUMBLE = 10.5, 0.85,  0.0;   // somersault
     LIFT   = 34.0, 0.65,  0.0;   // body height above standing
     SQUASH = 24.0, 0.38,  0.0;
     FLUFF  = 6.0,  0.90,  0.0;
