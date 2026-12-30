@@ -2,7 +2,7 @@
 
 A small owl that lives on your mouse pointer. For Windows 10 and 11.
 
-[По-русски](#по-русски)
+[По-русски](README.ru.md)
 
 ![A tour of the owl's moves](docs/owl.gif)
 
@@ -43,7 +43,7 @@ There are no drawn frames. The owl is a skeleton in 3D: a body, a head that turn
 
 - `src/rig.rs`: the parts and their springs
 - `src/brain.rs`: what the owl decides to do
-- `src/draw.rs`: turns the skeleton into a picture
+- `src/draw.rs` and `src/ink.rs`: turn the skeleton into a picture
 - `src/win/`: the see-through window, tray menu, and the guard that puts the arrow back. The window's thread never waits for another program; `scout.rs` does that on its own thread
 
 The feet belong to the ground: a planted foot stays exactly where it is on the screen while the body passes over it, then swings ahead.
@@ -56,16 +56,6 @@ cargo test --release
 ```
 
 The desktop test moves the real mouse for half a minute. On Linux, `docs/make-demo.sh` renders the clip above.
-
-## По-русски
-
-Маленькая сова, которая живёт на курсоре мыши. Скачайте `owl-cursor.exe` и запустите, устанавливать ничего не нужно.
-
-**Если Windows показывает синее окно «Система Windows защитила ваш компьютер»:** нажмите «Подробнее», затем «Выполнить в любом случае». Окно появляется потому, что у файла нет цифровой подписи.
-
-**Как закрыть:** щёлкните правой кнопкой по значку совы возле часов и выберите «Выход». Если значка не видно, нажмите там стрелку ^.
-
-Программа сама говорит по-русски, если Windows на русском. Язык можно сменить в том же меню.
 
 ## Thanks
 

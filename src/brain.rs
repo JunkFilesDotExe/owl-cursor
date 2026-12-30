@@ -423,7 +423,7 @@ impl Owl {
             let len = tr.len(); let k = t / len; let env = smooth(k * 5.0) * smooth((1.0 - k) * 5.0);
             match tr {
                 Trick::TapLeft => { // lift a foot, stamp on the spot, nod after it
-                    if t < 0.07 { p[RFY] = 10.0; p[RFZ] = 11.0; p[ROLL] -= 0.13; } else { p[RFX] = 6.0; p[RFY] = 0.0; p[RFZ] = 11.0; p[SQUASH] += 0.20; p[HPITCH] += 0.42; p[PITCH] += 0.18; p[HDROP] += 3.0; }
+                    if t < 0.07 { p[RFY] = 10.0; p[RFZ] = 14.0; p[ROLL] -= 0.13; } else { p[RFX] = 6.0; p[RFY] = 0.0; p[RFZ] = 11.0; p[SQUASH] += 0.20; p[HPITCH] += 0.42; p[PITCH] += 0.18; p[HDROP] += 3.0; }
                     p[GRIP] = if t < 0.07 { 0.6 } else { 0.0 }; p[TUFT] = 0.8; p[GY] = -0.8;
                 }
                 Trick::TapRight => { // swat with a wing
@@ -475,7 +475,7 @@ impl Owl {
                     } else {
                         let a = ((t - LEAP) / 0.36).min(1.0); let h = (a * PI).sin();
                         p[LIFT] = h * 30.0; p[SQUASH] = if a < 1.0 { -0.14 } else { 0.26 }; p[PITCH] = lerp(0.45, 0.05, a); p[LOPEN] = 0.95 * h; p[ROPEN] = 0.95 * h; p[LFLAP] = lerp(0.8, -0.3, a); p[RFLAP] = p[LFLAP];
-                        for (ix, sd) in [(LFX, -1.0), (RFX, 1.0)] { p[ix] = sd * 8.0; p[ix + 1] = h * 17.0; p[ix + 2] = 6.0 + h * 10.0; }
+                        for (ix, sd) in [(LFX, -1.0), (RFX, 1.0)] { p[ix] = sd * 8.0; p[ix + 1] = h * 17.0; p[ix + 2] = 6.0 + h * 16.0; }
                         p[TUFT] = 0.9; p[PUPIL] = 0.8; p[LID] = 0.0; p[TFAN] = 0.8 * h; if a >= 1.0 { p[HPITCH] = 0.4; p[GY] = -0.9; }
                     }
                 }

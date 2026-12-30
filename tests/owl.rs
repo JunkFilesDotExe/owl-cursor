@@ -143,3 +143,23 @@ fn steps_alternate() {
         assert!(order.len() > 8 && twice == 0, "speed {speed}, direction {dir}: {order:?}");
     } }
 }
+
+/// Standing, the belly hides the tops of the legs: no leg colour may show anywhere inside the body's edge.
+#[test]
+fn legs_come_out_from_under_the_belly() {
+    use owl::{draw::*, rig::*};
+    use tiny_skia::Pixmap;
+    let (w, h, k) = (420u32, 420u32, 4.0);
+    let shot = |x: &[f32; N]| { let mut p = Pixmap::new(w, h).unwrap(); draw_owl(&mut Canvas { px: &mut p, ox: 210., oy: 370., k, alpha: 1. }, x, Theme::Tawny, &[]); p };
+    for step in 0..24 {
+        let mut x = REST; x[YAW] = (step as f32 * 15.0 - 180.0).to_radians(); x[HYAW] = x[YAW];
+        let standing = shot(&x);
+        for f in [LFX, RFX] { x[f + 1] = 24.0; x[f + 2] = 0.0; } // the same owl with its feet pulled right up inside
+        let legless = shot(&x);
+        let over = standing.pixels().iter().zip(legless.pixels()).filter(|(a, b)| {
+            let foot = a.red() > 0xd8 && (0x98..0xc8).contains(&a.green()) && a.blue() < 0x80;
+            foot && b.alpha() == 255 && b.red() < 0xc0 && b.blue() < 0x80
+        }).count();
+        assert!(over == 0, "at {} degrees {over} pixels of leg lie on the body", step * 15 - 180);
+    }
+}
