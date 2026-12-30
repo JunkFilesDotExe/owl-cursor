@@ -43,6 +43,8 @@ pub fn run_as_guard() -> bool {
     true
 }
 
+pub fn hidden() -> bool { HIDDEN.load(Ordering::SeqCst) }
+
 #[derive(Default)]
 pub struct Hider { guard: Option<Child> }
 impl Hider {

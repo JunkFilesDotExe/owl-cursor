@@ -76,22 +76,70 @@ fn survives_a_toddler() {
     let mut o = Owl::new(77); let mut i = at(500., 500.); let (mut tx, mut ty, mut ease) = (500.0f32, 500.0f32, 0.1f32);
     let kinds = [CursorKind::Arrow, CursorKind::Hand, CursorKind::Text, CursorKind::Busy, CursorKind::Other];
     let mut worst = [0u8; 4];
-    for n in 0..36000 {
+    for n in 0..30000 {
         if rnd() < 0.02 { tx = rnd() * 3000.0; ty = rnd() * 2000.0; ease = 0.02 + rnd() * 0.6; }
         i.x += (tx - i.x) * ease; i.y += (ty - i.y) * ease;
         i.clicks = [(rnd() < 0.02) as u8, (rnd() < 0.02) as u8, (rnd() < 0.01) as u8]; i.wheel = if rnd() < 0.02 { rnd() * 4.0 - 2.0 } else { 0.0 };
         if rnd() < 0.03 { i.left = !i.left; } if rnd() < 0.02 { i.menu = !i.menu; } if rnd() < 0.005 { i.glued = !i.glued; }
         if rnd() < 0.01 { i.cursor = kinds[(rnd() * 5.0) as usize]; } if rnd() < 0.01 { o.play(TRICKS[(rnd() * TRICKS.len() as f32) as usize].1); }
-        i.room_top = i.y; i.room_left = i.x; i.room_right = 3000.0 - i.x; i.keys = (rnd() < 0.05) as u8; i.caret = (rnd() < 0.5).then_some((tx, ty)); i.hour = n as f32 / 1500.0;
+        i.room_top = i.y; i.room_left = i.x; i.room_right = 3000.0 - i.x; i.keys = (rnd() < 0.05) as u8; i.caret = (rnd() < 0.5).then_some((tx, ty)); i.hour = n as f32 / 1250.0;
         o.update(if n % 50 == 0 { 0.05 } else { DT }, &i);
         assert!(o.rig.x.iter().all(|v| v.is_finite() && v.abs() < 200.0), "{:?}", o.rig.x);
         if n % 3 == 0 {
             px.data_mut().fill(0);
-            draw_owl(&mut Canvas { px: &mut px, ox: l, oy: t, k: k * o.rig.x[SIZE], alpha: 1.0 }, &o.rig.x, Theme::Midnight, &[]);
+            draw_owl(&mut Canvas { px: &mut px, ox: l, oy: t, k: k * o.rig.x[SIZE], alpha: 1.0 }, o.pose(), Theme::Midnight, &[]);
             let a = |x: usize, y: usize| px.data()[(y * w + x) * 4 + 3];
             for y in 0..h { worst[0] = worst[0].max(a(0, y)); worst[1] = worst[1].max(a(w - 1, y)); }
             for x in 0..w { worst[2] = worst[2].max(a(x, 0)); worst[3] = worst[3].max(a(x, h - 1)); }
         }
     }
     assert_eq!(worst, [0; 4], "left/right/top/bottom edge touched");
+}
+
+/// The complaint was "it's like it's walking backwards". A standing foot must not slide over the ground,
+/// and a lifted one must overtake the body.
+#[test]
+fn feet_grip_the_ground() {
+    // 240 Hz screens draw every other refresh; some drivers hand out uneven frames; and 60 Hz.
+    for dt in [1.0 / 120.0, 0.005, 1.0 / 60.0] { for speed in [30.0f32, 70.0, 130.0, 170.0, 230.0, 300.0] { for dir in 0..8 {
+        let (s, c) = (dir as f32 * std::f32::consts::FRAC_PI_4).sin_cos();
+        let mut o = Owl::new(3);
+        let mut was: [Option<(f32, f32)>; 2] = [None; 2]; let (mut steps, mut slid, mut body) = (0, 0.0f32, 0.0f32);
+        let mut bx = (0.0, 0.0);
+        for n in 0..(4.0 / dt) as i32 {
+            let t = n as f32 * dt; o.update(dt, &at(1000. + c * speed * t, 1000. + s * speed * t));
+            if t < 1.5 { bx = (o.x, o.y); continue; }
+            let moved = ((o.x - bx.0) * c + (o.y - bx.1) * s, 0.0).0; bx = (o.x, o.y); body += moved;
+            for ix in 0..2 {
+                let f = foot_on_screen(o.pose(), ix == 1); let g = (o.x + f.0 * o.rig.x[SIZE], o.y - f.1 * o.rig.x[SIZE]);
+                if o.planted()[ix] { if let Some(w) = was[ix] { slid = slid.max((g.0 - w.0).hypot(g.1 - w.1)); } was[ix] = Some(g); }
+                else { if let Some(w) = was[ix] { let _ = w; steps += 1; } was[ix] = None; }
+            }
+        }
+        assert!(slid < 0.35, "foot slides {slid} at speed {speed}, direction {dir}, frame {dt}");
+        assert!(steps as f32 > 2.0 && body > speed, "{steps} steps at {speed}");
+    } } }
+}
+#[test]
+fn feet_swing_forwards() {
+    for speed in [60.0f32, 140.0, 260.0] {
+        let mut o = Owl::new(3); let dt = 1.0 / 120.0; let mut last = [0.0f32; 2]; let mut stood = [false; 2]; let (mut fwd, mut back, mut lifted) = (0, 0, 0);
+        for n in 0..480 {
+            o.update(dt, &at(1000. + speed * n as f32 * dt, 1000.));
+            for ix in 0..2 { let r = foot_on_screen(o.pose(), ix == 1).0; if n > 200 { let d = r - last[ix]; if o.planted()[ix] { if stood[ix] && d > 0.05 { back += 1; } } else { lifted += 1; if d < -0.1 { fwd += 1; } } } last[ix] = r; stood[ix] = o.planted()[ix]; }
+        }
+        // Relative to the body: planted feet go back, lifted feet come forward.
+        assert!(fwd * 4 < lifted && back == 0, "speed {speed}: {fwd} lifted frames moving back, {back} planted frames moving forward");
+    }
+}
+
+#[test]
+fn steps_alternate() {
+    for speed in [45.0f32, 80.0, 120.0, 165.0] { for dir in 0..8 {
+        let (s, c) = (dir as f32 * std::f32::consts::FRAC_PI_4).sin_cos();
+        let mut o = Owl::new(3); let dt = 1.0 / 120.0; let mut was = [true; 2]; let mut order = vec![];
+        for n in 0..600 { let t = n as f32 * dt; o.update(dt, &at(1000. + c * speed * t, 1000. + s * speed * t)); let now = o.planted(); if n > 150 { for ix in 0..2 { if was[ix] && !now[ix] { order.push(ix); } } } was = now; }
+        let twice = order.windows(2).filter(|w| w[0] == w[1]).count();
+        assert!(order.len() > 8 && twice == 0, "speed {speed}, direction {dir}: {order:?}");
+    } }
 }

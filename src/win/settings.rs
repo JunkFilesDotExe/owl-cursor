@@ -25,13 +25,16 @@ impl Settings {
         }
         s
     }
-    pub fn save(&self) {
+    pub fn text(&self) -> String {
         let yn = |b| if b { "yes" } else { "no" };
-        let Some(p) = path() else { return };
-        if let Some(d) = p.parent() { let _ = std::fs::create_dir_all(d); }
-        let _ = std::fs::write(p, format!("colour={}\r\nsize={}\r\nhide_arrow={}\r\nyarn={}\r\ngreeted={}\r\nlanguage={}\r\n",
-            THEMES[self.theme].0, SIZES[self.size].0, yn(self.hide_arrow), yn(self.yarn), yn(self.greeted), CHOICES[self.lang].0));
+        format!("colour={}\r\nsize={}\r\nhide_arrow={}\r\nyarn={}\r\ngreeted={}\r\nlanguage={}\r\n",
+            THEMES[self.theme].0, SIZES[self.size].0, yn(self.hide_arrow), yn(self.yarn), yn(self.greeted), CHOICES[self.lang].0)
     }
+}
+pub fn write(text: &str) {
+    let Some(p) = path() else { return };
+    if let Some(d) = p.parent() { let _ = std::fs::create_dir_all(d); }
+    let _ = std::fs::write(p, text);
 }
 
 const RUN: &str = r"Software\Microsoft\Windows\CurrentVersion\Run";

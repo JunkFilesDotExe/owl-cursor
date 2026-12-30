@@ -42,15 +42,17 @@ impl Layer {
         self.bmp = b; self.bits = bits; self.pix = p;
         true
     }
-    pub fn present(&mut self, x: i32, y: i32) {
+    /// Show the canvas. False if Windows would not take it.
+    pub fn present(&mut self, x: i32, y: i32) -> bool {
         copy_bgra(&self.pix, self.bits);
         unsafe {
             let (dst, src) = (POINT { x, y }, POINT { x: 0, y: 0 });
             let size = SIZE { cx: self.pix.width() as i32, cy: self.pix.height() as i32 };
             let blend = BLENDFUNCTION { BlendOp: AC_SRC_OVER as u8, BlendFlags: 0, SourceConstantAlpha: 255, AlphaFormat: AC_SRC_ALPHA as u8 };
-            UpdateLayeredWindow(self.hwnd, null_mut(), &dst, &size, self.dc, &src, 0, &blend, ULW_ALPHA);
+            if UpdateLayeredWindow(self.hwnd, null_mut(), &dst, &size, self.dc, &src, 0, &blend, ULW_ALPHA) == 0 { return false; }
             if !self.shown { ShowWindow(self.hwnd, SW_SHOWNOACTIVATE); self.shown = true; }
         }
+        true
     }
     pub fn hide(&mut self) { if self.shown { unsafe { ShowWindow(self.hwnd, SW_HIDE); } self.shown = false; } }
     /// Menus and tooltips open above older windows, so ask for the top again now and then.

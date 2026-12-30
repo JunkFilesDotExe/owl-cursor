@@ -58,7 +58,7 @@ fn main() {
             for r in 0..3 { slab(&mut px, 58., 278. + r as f32 * 17., [170., 196., 132.][r], 5., 2.5, 0xb9c4d2, 255); }
             let n = ((t - 27.2) * 70.).clamp(0., 190.); slab(&mut px, 58., 329., n + 2.6, 5., 2.4, 0x5b6779, 255); slab(&mut px, 63. + n, 323., 2.4, 16., 1., 0x2f7de1, 255);
         }
-        draw_owl(&mut Canvas { px: &mut px, ox: o.x, oy: o.y, k: S * o.rig.x[SIZE], alpha: 1.0 }, &o.rig.x, theme, &o.bits);
+        draw_owl(&mut Canvas { px: &mut px, ox: o.x, oy: o.y, k: S * o.rig.x[SIZE], alpha: 1.0 }, o.pose(), theme, &o.bits);
         arrow(&mut px, last.x, last.y);
         out.write_all(px.data()).unwrap();
     }

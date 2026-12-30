@@ -14,6 +14,9 @@ fn wide(s: &str) -> Vec<u16> { s.encode_utf16().chain(Some(0)).collect() }
 fn nap(ms: u64) { std::thread::sleep(Duration::from_millis(ms)); }
 fn find(class: &str) -> HWND { unsafe { FindWindowW(wide(class).as_ptr(), null()) } }
 fn class_of(h: HWND) -> String { let mut b = [0u16; 128]; let n = unsafe { GetClassNameW(h, b.as_mut_ptr(), 128) }; String::from_utf16_lossy(&b[..n as usize]) }
+/// The program to test; OWL_EXE can point at an older build to compare with.
+fn exe() -> PathBuf { std::env::var_os("OWL_EXE").map_or(env!("CARGO_BIN_EXE_owl-cursor").into(), Into::into) }
+static DESK: std::sync::Mutex<()> = std::sync::Mutex::new(()); // there is only one mouse
 fn wait_for(what: &str, ms: u64, f: impl Fn() -> bool) { for _ in 0..ms / 50 { if f() { return; } nap(50); } panic!("timed out waiting for: {what}"); }
 
 fn mouse(flags: u32, dx: i32, dy: i32, data: i32) {
@@ -64,7 +67,7 @@ impl std::ops::Deref for Running { type Target = Child; fn deref(&self) -> &Chil
 impl std::ops::DerefMut for Running { fn deref_mut(&mut self) -> &mut Child { &mut self.0 } }
 fn start(appdata: &Path, settings: &str) -> Running {
     let d = appdata.join("OwlCursor"); std::fs::create_dir_all(&d).unwrap(); std::fs::write(d.join("settings.txt"), settings).unwrap();
-    let c = Running(Command::new(env!("CARGO_BIN_EXE_owl-cursor")).env("APPDATA", appdata).spawn().unwrap());
+    let c = Running(Command::new(exe()).env("APPDATA", appdata).spawn().unwrap());
     wait_for("the owl's window", 8000, || { let h = find("OwlCursorLayer"); !h.is_null() && unsafe { IsWindowVisible(h) } != 0 });
     c
 }
@@ -84,6 +87,7 @@ fn layer_at() -> (i32, i32, i32, i32) { let mut r = RECT { left: 0, top: 0, righ
 
 #[test]
 fn whole_program() {
+    let _desk = DESK.lock().unwrap_or_else(|e| e.into_inner());
     unsafe { SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2); }
     let shots = PathBuf::from(std::env::var_os("OWL_SHOTS").unwrap_or("target/shots".into())); std::fs::create_dir_all(&shots).unwrap();
     let appdata = std::env::temp_dir().join(format!("owl-test-{}", std::process::id()));
@@ -136,7 +140,7 @@ fn whole_program() {
     quit(&mut owl); go(420, 300); owl = start(&appdata, "greeted=no\nyarn=yes\nlanguage=ru\n"); nap(1200); shoot(&shots, "3-hello-ru"); open_menu("3-menu-ru");
 
     // 3. A second copy bows out.
-    let mut second = Command::new(env!("CARGO_BIN_EXE_owl-cursor")).env("APPDATA", &appdata).spawn().unwrap();
+    let mut second = Command::new(exe()).env("APPDATA", &appdata).spawn().unwrap();
     wait_for("the second copy to leave", 5000, || find("OwlCursorHost") != null_mut()); nap(1000);
     assert!(second.try_wait().unwrap().is_some() && owl.try_wait().unwrap().is_none());
 
@@ -160,4 +164,25 @@ fn whole_program() {
     owl.kill().unwrap(); owl.wait().unwrap(); // the same as End task
     wait_for("the arrow after being killed", 5000, arrow_visible);
     let _ = std::fs::remove_dir_all(&appdata);
+}
+
+/// Version 1.1 turned into a black box after a few seconds of typing with the mouse at rest: Windows took it
+/// for a stuck program and put a stand-in window, class "Ghost", in its place.
+#[test]
+fn never_looks_stuck() {
+    let _desk = DESK.lock().unwrap_or_else(|e| e.into_inner());
+    unsafe { SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2); }
+    let shots = PathBuf::from(std::env::var_os("OWL_SHOTS").unwrap_or("target/shots".into())); std::fs::create_dir_all(&shots).unwrap();
+    let appdata = std::env::temp_dir().join(format!("owl-stuck-{}", std::process::id()));
+    go(500, 400); let mut owl = start(&appdata, "greeted=yes\nlanguage=en\n");
+    let tap = |up| { let i = INPUT { r#type: INPUT_KEYBOARD, Anonymous: INPUT_0 { ki: KEYBDINPUT { wVk: VK_SHIFT, wScan: 0, dwFlags: up, time: 0, dwExtraInfo: 0 } } }; unsafe { SendInput(1, &i, size_of::<INPUT>() as i32); } };
+    let mut stuck = 0;
+    for n in 0..130 { // thirteen seconds of typing, hands off the mouse
+        tap(if n % 2 == 0 { 0 } else { KEYEVENTF_KEYUP }); nap(100);
+        let h = find("OwlCursorLayer"); stuck += (unsafe { IsHungAppWindow(h) } != 0 || !find("Ghost").is_null()) as i32;
+    }
+    tap(KEYEVENTF_KEYUP); shoot(&shots, "6-after-typing");
+    println!("STUCK in {stuck} of 130 looks");
+    quit(&mut owl); let _ = std::fs::remove_dir_all(&appdata);
+    assert_eq!(stuck, 0);
 }

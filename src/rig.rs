@@ -38,7 +38,7 @@ channels! {
     TAIL   = 13.0, 0.28,  0.0;   // loose
     TFAN   = 14.0, 0.60,  0.0;
     TUFT   = 15.0, 0.25,  0.0;   // loose: ear tufts, + = up/perky
-    LID    = 34.0, 0.95,  0.10;  // 0 wide open, 1 shut
+    LID    = 34.0, 0.95,  0.07;  // 0 wide open, 1 shut
     WINK   = 40.0, 0.95,  0.0;   // extra lid on one eye
     PUPIL  = 14.0, 0.60,  0.0;   // -1 small, +1 huge
     GX     = 26.0, 0.90,  0.0;

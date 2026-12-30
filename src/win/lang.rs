@@ -11,19 +11,19 @@ pub fn resolve(choice: usize) -> Lang {
 }
 
 pub struct Words {
-    pub hello: &'static str, pub paused_tip: &'static str,
+    pub hello: &'static str, pub paused: &'static str,
     pub pause: &'static str, pub colour: &'static str, pub size: &'static str, pub trick: &'static str, pub yarn: &'static str,
     pub hide_arrow: &'static str, pub autostart: &'static str, pub language: &'static str, pub automatic: &'static str, pub quit: &'static str,
     pub themes: [&'static str; 3], pub sizes: [&'static str; 4],
 }
 const EN: Words = Words {
-    hello: "Your owl has landed. Right-click its icon down here for colours, sizes, tricks and Quit.", paused_tip: "Owl Cursor (paused)",
+    hello: "Your owl has landed. Right-click its icon down here for colours, sizes, tricks and Quit.", paused: "paused",
     pause: "Pause", colour: "Colour", size: "Size", trick: "Do a trick", yarn: "Ball of yarn",
     hide_arrow: "Hide the arrow (the owl is the pointer)", autostart: "Start with Windows", language: "Language / Язык", automatic: "Automatic", quit: "Quit",
     themes: ["Midnight", "Tawny", "Snowy"], sizes: ["Small", "Medium", "Large", "Huge"],
 };
 const RU: Words = Words {
-    hello: "Сова прилетела! Щёлкните правой кнопкой по её значку: там окрас, размер, трюки и выход.", paused_tip: "Owl Cursor (на паузе)",
+    hello: "Сова прилетела! Щёлкните правой кнопкой по её значку: там окрас, размер, трюки и выход.", paused: "на паузе",
     pause: "Пауза", colour: "Окрас", size: "Размер", trick: "Показать трюк", yarn: "Клубок ниток",
     hide_arrow: "Спрятать стрелку (сова вместо курсора)", autostart: "Запускать вместе с Windows", language: "Язык / Language", automatic: "Как в Windows", quit: "Выход",
     themes: ["Полуночная", "Бурая", "Полярная"], sizes: ["Маленькая", "Средняя", "Большая", "Огромная"],

@@ -35,7 +35,7 @@ fn main() {
     let mut shot = |o: &Owl, i: &Input| {
         let mut c = Pixmap::new(cw, ch).unwrap(); c.fill(Color::from_rgba8(214, 220, 228, 255));
         let (ox, oy) = (cw as f32 * 0.5, ch as f32 * 0.86);
-        let size = o.rig.x[SIZE]; draw_owl(&mut Canvas { px: &mut c, ox, oy, k: k * size, alpha: 1.0 }, &o.rig.x, theme, &o.bits); arrow(&mut c, ox + (i.x - o.x), oy + (i.y - o.y), 1.2); cells.push(c);
+        let size = o.rig.x[SIZE]; draw_owl(&mut Canvas { px: &mut c, ox, oy, k: k * size, alpha: 1.0 }, o.pose(), theme, &o.bits); arrow(&mut c, ox + (i.x - o.x), oy + (i.y - o.y), 1.2); cells.push(c);
     };
     let base = Input { x: 500., y: 500., unit: k, room_top: 999., room_right: 999., room_left: 999., hour: 0.0, ..Default::default() };
     for (f, times) in &scenes {

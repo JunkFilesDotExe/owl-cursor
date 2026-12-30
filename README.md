@@ -24,7 +24,7 @@ Run `owl-cursor.exe`. There is nothing to install. The file is unsigned, so Wind
 
 Right-click the owl's icon near the clock for:
 
-- **Colour:** Midnight, Tawny or Snowy
+- **Colour:** Midnight, Tawny or Snowy ([picture](docs/colours.png))
 - **Size:** Small to Huge
 - **Do a trick**
 - **Ball of yarn:** something to push around
@@ -44,7 +44,9 @@ There are no drawn frames. The owl is a skeleton in 3D: a body, a head that turn
 - `src/rig.rs`: the parts and their springs
 - `src/brain.rs`: what the owl decides to do
 - `src/draw.rs`: turns the skeleton into a picture
-- `src/win/`: the see-through window, tray menu, and the guard that puts the arrow back
+- `src/win/`: the see-through window, tray menu, and the guard that puts the arrow back. The window's thread never waits for another program; `scout.rs` does that on its own thread
+
+The feet belong to the ground: a planted foot stays exactly where it is on the screen while the body passes over it, then swings ahead.
 
 ## Build
 

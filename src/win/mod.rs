@@ -2,17 +2,20 @@
 mod arrow;
 mod lang;
 mod layer;
+mod scout;
 mod settings;
 
 use layer::Layer;
-use owl::{draw::*, rig::{REST, SIZE as BODY_SIZE}, CursorKind, Input, Owl, TRICKS};
+use owl::{draw::*, rig::SIZE as BODY_SIZE, CursorKind, Input, Owl, TRICKS};
+use scout::Ask;
 use settings::{Settings, SIZES, THEMES};
 use std::ptr::{null, null_mut};
+use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
+use std::sync::mpsc;
 use std::time::{Duration, Instant};
-use tiny_skia::Pixmap;
 use windows_sys::Win32::Foundation::*;
 use windows_sys::Win32::Graphics::{Dwm::DwmFlush, Gdi::*};
-use windows_sys::Win32::System::{LibraryLoader::GetModuleHandleW, SystemInformation::GetLocalTime, Threading::CreateMutexW};
+use windows_sys::Win32::System::{LibraryLoader::GetModuleHandleW, Threading::*};
 use windows_sys::Win32::UI::{HiDpi::*, Input::KeyboardAndMouse::*, Input::*, Shell::*, WindowsAndMessaging::*};
 
 pub fn wide(s: &str) -> Vec<u16> { s.encode_utf16().chain(Some(0)).collect() }
@@ -35,12 +38,12 @@ struct Yarn { layer: Layer, x: f32, y: f32, vx: f32, vy: f32, rot: f32, placed: 
 
 struct App {
     host: HWND, inst: HINSTANCE, set: Settings, paused: bool,
-    owl: Owl, layer: Layer, yarn: Option<Yarn>, hider: arrow::Hider,
+    owl: Owl, layer: Layer, yarn: Option<Yarn>, asks: mpsc::Sender<Ask>, last_failed: Option<Instant>,
     heard: Heard, held: [bool; 3], last_raw_click: Instant,
     cursors: [(HCURSOR, CursorKind); 5], cursor_gone: Option<Instant>,
-    dpi: f32, menu: bool, busy_screen: bool,
-    last: Instant, next_look: Instant, next_screen_check: Instant,
-    last_input: u32, maybe_key: bool, last_key: Instant, caret: Option<(f32, f32)>, hour: f32,
+    dpi: f32, menu: bool,
+    last: Instant, next_look: Instant,
+    last_input: u32, maybe_key: bool, last_key: Instant,
     away: bool, taskbar_created: u32, in_tick: bool, last_pointer: (f32, f32),
 }
 
@@ -60,6 +63,7 @@ pub fn main() {
             return;
         }
         SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2); // also in the manifest
+        DisableProcessWindowsGhosting(); // never swap the owl for a black stand-in, whatever happens
         arrow::install_crash_handlers();
         let set = Settings::load();
         if set.hide_arrow { arrow::restore(); } // in case the last run ended badly
@@ -76,11 +80,14 @@ pub fn main() {
         if host.is_null() { return; }
         let cur = |n| LoadCursorW(null_mut(), n);
         let now = Instant::now();
+        let (asks, inbox) = mpsc::channel();
+        let host_id = host as isize;
+        std::thread::spawn(move || scout::run(host_id, inbox));
         let mut boxed = Box::new(App {
-            host, inst, set, paused: false, owl: Owl::new(std::process::id() ^ 0x5bd1e995), layer, yarn: None, hider: Default::default(),
+            host, inst, set, paused: false, owl: Owl::new(std::process::id() ^ 0x5bd1e995), layer, yarn: None, asks, last_failed: None,
             heard: Default::default(), held: [false; 3], last_raw_click: now,
             cursors: [(cur(IDC_ARROW), CursorKind::Arrow), (cur(IDC_HAND), CursorKind::Hand), (cur(IDC_IBEAM), CursorKind::Text), (cur(IDC_WAIT), CursorKind::Busy), (cur(IDC_APPSTARTING), CursorKind::Busy)],
-            cursor_gone: None, dpi: 0.0, menu: false, busy_screen: false, last: now, next_look: now, next_screen_check: now, last_input: 0, maybe_key: false, last_key: now, caret: None, hour: 0.0, away: false,
+            cursor_gone: None, dpi: 0.0, menu: false, last: now, next_look: now, last_input: 0, maybe_key: false, last_key: now, away: false,
             taskbar_created: RegisterWindowMessageW(wide("TaskbarCreated").as_ptr()), in_tick: false, last_pointer: (0., 0.),
         });
         APP = &mut *boxed;
@@ -93,34 +100,48 @@ pub fn main() {
         a.tray(NIM_ADD, None);
         if !a.set.greeted {
             a.tray(NIM_MODIFY, Some(lang::resolve(a.set.lang).words().hello));
-            a.set.greeted = true; a.set.save();
+            a.set.greeted = true; a.save();
         }
         a.apply_toys();
 
+        // Frames are paced by the screen's refresh, but waiting for it happens on a thread of its own. This thread
+        // always waits for input and for the next frame together, which is what Windows expects of a healthy program.
+        let next_frame = CreateEventW(null(), 0, 0, null());
+        let frame_id = next_frame as isize;
+        let pacer = std::thread::spawn(move || loop {
+            while !ANIMATING.load(Relaxed) { std::thread::park(); }
+            let t = Instant::now();
+            DwmFlush();
+            if t.elapsed() < Duration::from_millis(3) { std::thread::sleep(Duration::from_millis(7)); }
+            SetEvent(frame_id as HANDLE);
+        });
+
         let mut msg: MSG = std::mem::zeroed();
         'run: loop {
-            while PeekMessageW(&mut msg, null_mut(), 0, 0, PM_REMOVE) != 0 {
-                if msg.message == WM_QUIT { break 'run; }
-                TranslateMessage(&msg); DispatchMessageW(&msg);
-            }
-            let started = Instant::now();
-            tick();
             let a = &mut *APP;
             let idle = if a.away || a.paused { 250 } else if a.owl.asleep() { 60 } else if a.owl.calm() && a.yarn_still() { 33 } else { 0 };
-            if idle > 0 {
-                MsgWaitForMultipleObjectsEx(0, null(), idle, QS_ALLINPUT, MWMO_INPUTAVAILABLE); // any mouse message ends the wait
-            } else {
-                DwmFlush(); // wait for the screen's next refresh
-                if started.elapsed() < Duration::from_millis(3) { std::thread::sleep(Duration::from_millis(7)); }
+            let moving = idle == 0;
+            if moving != ANIMATING.swap(moving, Relaxed) && moving { pacer.thread().unpark(); }
+            // If the screen stops refreshing (locked, asleep), the time limit keeps things going.
+            let woke = if moving { MsgWaitForMultipleObjectsEx(1, &next_frame, 40, QS_ALLINPUT, MWMO_INPUTAVAILABLE) } else { MsgWaitForMultipleObjectsEx(0, null(), idle, QS_ALLINPUT, MWMO_INPUTAVAILABLE) };
+            let mut n = 0;
+            while n < 500 && PeekMessageW(&mut msg, null_mut(), 0, 0, PM_REMOVE) != 0 {
+                if msg.message == WM_QUIT { break 'run; }
+                TranslateMessage(&msg); DispatchMessageW(&msg); n += 1;
             }
+            // While moving, only the screen's beat (or its absence) draws; a fast mouse sends far more messages than that.
+            if !moving || woke != WAIT_OBJECT_0 + 1 || a.last.elapsed() > Duration::from_millis(30) { tick(); }
         }
         let a = &mut *APP;
-        a.hider.set(false);
-        a.tray(NIM_DELETE, None);
+        let (done, finished) = mpsc::channel();
+        let _ = a.asks.send(Ask::Quit(done));
+        let _ = finished.recv_timeout(Duration::from_secs(3));
+        arrow::restore_if_hidden();
         APP = null_mut();
         drop(boxed);
     }
 }
+static ANIMATING: AtomicBool = AtomicBool::new(false);
 
 fn tick() {
     let Some(a) = app() else { return };
@@ -175,17 +196,11 @@ impl App {
         let seen = GetCursorInfo(&mut ci) != 0 && GetCursorPos(&mut pt) != 0; // fails on the lock screen
         let visible = seen && ci.flags & CURSOR_SHOWING != 0;
         if visible { self.cursor_gone = None; } else if self.cursor_gone.is_none() { self.cursor_gone = Some(now); }
-        if now >= self.next_screen_check {
-            self.next_screen_check = now + Duration::from_millis(1000);
-            let mut lt = std::mem::zeroed(); GetLocalTime(&mut lt); self.hour = lt.wHour as f32 + lt.wMinute as f32 / 60.0;
-            let mut q = 0;
-            self.busy_screen = SHQueryUserNotificationState(&mut q) == 0 && (q == QUNS_RUNNING_D3D_FULL_SCREEN || q == QUNS_PRESENTATION_MODE);
-        }
-        let away = !seen || self.busy_screen || self.cursor_gone.is_some_and(|t| now - t > Duration::from_millis(900));
+        let away = !seen || scout::FULL_SCREEN.load(Relaxed) || self.cursor_gone.is_some_and(|t| now - t > Duration::from_millis(900));
         if self.paused || away {
             self.away = away;
             self.layer.hide(); if let Some(y) = &mut self.yarn { y.layer.hide(); }
-            self.hider.set(false); self.heard = Default::default();
+            scout::HIDE_ARROW.store(false, Relaxed); self.heard = Default::default();
             return;
         }
         let (px, py) = (pt.x as f32, pt.y as f32);
@@ -212,7 +227,7 @@ impl App {
         if now >= self.next_look {
             self.next_look = now + Duration::from_millis(90);
             let was = self.menu;
-            self.menu = is_menu(WindowFromPoint(pt));
+            self.menu = scout::OVER_MENU.load(Relaxed);
             if self.menu != was || GetWindow(self.layer.hwnd, GW_HWNDPREV) != null_mut() {
                 self.layer.raise(HWND_TOPMOST);
                 if let Some(y) = &self.yarn { y.layer.raise(self.layer.hwnd); }
@@ -231,14 +246,15 @@ impl App {
         }
 
         let keys = self.key_taps((px, py) != self.last_pointer || heard.mouse);
-        if keys > 0 { self.caret = text_caret(); }
+        if keys > 0 { scout::TYPING.store(true, Relaxed); } else if now - self.last_key > Duration::from_secs(2) { scout::TYPING.store(false, Relaxed); }
 
-        let hidden = self.hider.set(self.set.hide_arrow);
+        scout::HIDE_ARROW.store(self.set.hide_arrow, Relaxed);
+        let hidden = arrow::hidden();
         let kind = self.cursors.iter().find(|c| c.0 == ci.hCursor).map_or(CursorKind::Other, |c| c.1);
         let input = Input {
             x: px, y: py, unit: k, left: self.held[0], right: self.held[1], middle: self.held[2], clicks: heard.clicks, wheel: heard.wheel,
             cursor: kind, menu: self.menu, glued: hidden, room_top, room_right, room_left,
-            keys, caret: self.caret, hour: self.hour,
+            keys, caret: scout::caret(), hour: scout::MINUTES.load(Relaxed) as f32 / 60.0,
         };
         let dt = dt.as_secs_f32();
         self.owl.update(dt, &input);
@@ -253,11 +269,16 @@ impl App {
         let (ox, oy) = (self.owl.x - wx, self.owl.y - wy); // keeps sub-pixel motion smooth
         let size = self.owl.rig.x[BODY_SIZE];
         let mut cv = Canvas { px: &mut self.layer.pix, ox, oy, k: k * size, alpha: 1.0 };
-        draw_owl(&mut cv, &self.owl.rig.x, THEMES[self.set.theme].1, &self.owl.bits);
+        draw_owl(&mut cv, self.owl.pose(), THEMES[self.set.theme].1, &self.owl.bits);
         if hidden && matches!(kind, CursorKind::Arrow | CursorKind::Hand | CursorKind::Busy) {
             let ks = cv.k; cv.marker((px - self.owl.x) / ks, -(py - self.owl.y) / ks, self.dpi);
         }
-        self.layer.present(wx as i32, wy as i32);
+        if self.layer.present(wx as i32, wy as i32) { self.last_failed = None; }
+        else if self.last_failed.is_none_or(|t| now - t > Duration::from_secs(1)) {
+            // Windows refused the picture. Start again with a fresh window rather than leave a broken one up.
+            self.last_failed = Some(now);
+            if let Some(l) = Layer::new(wide("OwlCursorLayer").as_ptr(), wide("Owl Cursor").as_ptr(), self.inst) { self.layer = l; }
+        }
     }
 
     /// Notice that somebody is typing, without being able to see what. Windows keeps one number, the time
@@ -318,29 +339,9 @@ impl App {
     }
 
     // --- tray ---
-    unsafe fn icon(&self) -> HICON {
-        let s = GetSystemMetrics(SM_CXSMICON).max(16) as u32 * 2; // drawn large, Windows scales it down cleanly
-        let Some(mut px) = Pixmap::new(s, s) else { return null_mut() };
-        let mut pose = REST; pose[owl::rig::LID] = 0.0;
-        let k = s as f32 / 74.0;
-        draw_owl(&mut Canvas { px: &mut px, ox: s as f32 * 0.5, oy: s as f32 + 26.0 * k, k, alpha: 1.0 }, &pose, THEMES[self.set.theme].1, &[]);
-        let (color, bits) = layer::dib(s as i32, s as i32);
-        if color.is_null() { return null_mut(); }
-        layer::copy_bgra(&px, bits);
-        let mask = CreateBitmap(s as i32, s as i32, 1, 1, null());
-        let h = CreateIconIndirect(&ICONINFO { fIcon: 1, xHotspot: 0, yHotspot: 0, hbmMask: mask, hbmColor: color });
-        DeleteObject(mask); DeleteObject(color);
-        h
-    }
-    unsafe fn tray(&mut self, what: u32, say: Option<&str>) {
-        let mut n: NOTIFYICONDATAW = std::mem::zeroed();
-        n.cbSize = size_of::<NOTIFYICONDATAW>() as u32; n.hWnd = self.host; n.uID = 1;
-        n.uFlags = NIF_ICON | NIF_MESSAGE | NIF_TIP; n.uCallbackMessage = WM_TRAY; n.hIcon = self.icon();
-        let put = |dst: &mut [u16], s: &str| for (d, c) in dst.iter_mut().zip(wide(s)) { *d = c; };
-        put(&mut n.szTip, if self.paused { lang::resolve(self.set.lang).words().paused_tip } else { "Owl Cursor" });
-        if let Some(s) = say { n.uFlags |= NIF_INFO; n.dwInfoFlags = NIIF_NONE; put(&mut n.szInfoTitle, "Owl Cursor"); put(&mut n.szInfo, s); }
-        Shell_NotifyIconW(what, &n);
-        if !n.hIcon.is_null() { DestroyIcon(n.hIcon); }
+    fn save(&self) { let _ = self.asks.send(Ask::Save(self.set.text())); }
+    fn tray(&self, what: u32, say: Option<&'static str>) {
+        let _ = self.asks.send(Ask::Tray { what, theme: self.set.theme, paused: self.paused, lang: self.set.lang, say });
     }
     unsafe fn open_menu(&mut self) {
         let add = |m: HMENU, on: bool, i: usize, s: &str| { AppendMenuW(m, MF_STRING | if on { MF_CHECKED } else { 0 }, i, wide(s).as_ptr()); };
@@ -383,25 +384,7 @@ impl App {
             t if (id::TRICK..id::TRICK + TRICKS.len()).contains(&t) => self.owl.play(TRICKS[t - id::TRICK].1),
             _ => {}
         }
-        self.set.save();
+        self.save();
         self.tray(NIM_MODIFY, None);
     }
-}
-
-unsafe fn is_menu(h: HWND) -> bool {
-    if h.is_null() { return false; }
-    [h, GetAncestor(h, GA_ROOT)].iter().any(|h| {
-        let mut b = [0u16; 128];
-        let n = GetClassNameW(*h, b.as_mut_ptr(), 128).max(0) as usize;
-        let c = String::from_utf16_lossy(&b[..n]);
-        c == "#32768" || c.contains("PopupWindowSiteBridge") || c.contains("Xaml_WindowedPopup")
-    })
-}
-
-/// Where the text cursor is blinking. Classic apps such as Notepad say; browsers mostly do not.
-unsafe fn text_caret() -> Option<(f32, f32)> {
-    let mut g = GUITHREADINFO { cbSize: size_of::<GUITHREADINFO>() as u32, ..std::mem::zeroed() };
-    if GetGUIThreadInfo(0, &mut g) == 0 || g.hwndCaret.is_null() { return None; }
-    let mut p = POINT { x: g.rcCaret.left, y: g.rcCaret.bottom };
-    (ClientToScreen(g.hwndCaret, &mut p) != 0).then_some((p.x as f32, p.y as f32))
 }
