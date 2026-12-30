@@ -1,0 +1,21 @@
+name: Windows
+on: [push, workflow_dispatch]
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - run: cargo build --release --locked
+        env: { RUSTFLAGS: "-C target-feature=+crt-static" }
+      - run: cargo test --release --locked -- --nocapture
+        env: { RUSTFLAGS: "-C target-feature=+crt-static" }
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: owl-cursor
+          path: |
+            target/release/owl-cursor.exe
+            target/shots

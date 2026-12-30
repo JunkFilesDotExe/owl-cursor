@@ -83,6 +83,8 @@ impl Owl {
             t => self.trick = Some((t, 0.0)),
         }
     }
+    /// Appear at a spot without flying there.
+    pub fn place(&mut self, x: f32, y: f32) { self.x = x; self.y = y; self.vx = 0.; self.vy = 0.; self.last = (x, y); self.started = true; self.still = 0.0; }
     fn tumble(&mut self, dir: f32) {
         // Allow at most one more turn than is already under way.
         let left = self.turns * TAU - self.rig.x[TUMBLE];
@@ -117,11 +119,18 @@ impl Owl {
         let tuck = smooth(1.0 - i.room_top / (up * u)); // 1 when there is no room above: step down beside the pointer
         let side = if i.room_right < 90.0 * u { -1.0 } else { 1.0 };
         let (tx, ty) = (i.x + tuck * side * 46.0 * u, i.y + ((up + 4.0) * u - i.room_top).max(0.0) * tuck.sqrt());
-        let w = if i.glued { 60.0 } else if self.gait == Gait::Fly { 10.5 } else { 15.0 };
-        let n = (dt * 240.0).ceil().max(1.0); let h = dt / n;
-        for _ in 0..n as usize {
-            self.vx += (w * w * (tx - self.x) - 1.85 * w * self.vx) * h; self.vy += (w * w * (ty - self.y) - 1.85 * w * self.vy) * h;
-            self.x += self.vx * h; self.y += self.vy * h;
+        if i.glued {
+            // No lag allowed: sit exactly on the spot, and only smooth the speed the animation sees.
+            let e = 1.0 - (-dt * 25.0).exp();
+            self.vx += ((tx - self.x) / dt - self.vx) * e; self.vy += ((ty - self.y) / dt - self.vy) * e;
+            self.x = tx; self.y = ty;
+        } else {
+            let w = if self.gait == Gait::Fly { 10.5 } else { 15.0 };
+            let n = (dt * 240.0).ceil().max(1.0); let h = dt / n;
+            for _ in 0..n as usize {
+                self.vx += (w * w * (tx - self.x) - 1.85 * w * self.vx) * h; self.vy += (w * w * (ty - self.y) - 1.85 * w * self.vy) * h;
+                self.x += self.vx * h; self.y += self.vy * h;
+            }
         }
         let (vx, vy) = (self.vx / u, self.vy / u);
         let speed = vx.hypot(vy);

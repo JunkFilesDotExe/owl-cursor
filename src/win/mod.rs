@@ -1,0 +1,368 @@
+//! The Windows side: reads the pointer, moves a see-through window around, and owns the tray icon.
+mod arrow;
+mod layer;
+mod settings;
+
+use layer::Layer;
+use owl::{draw::*, rig::{REST, SIZE as BODY_SIZE}, CursorKind, Input, Owl, TRICKS};
+use settings::{Settings, SIZES, THEMES};
+use std::ptr::{null, null_mut};
+use std::time::{Duration, Instant};
+use tiny_skia::Pixmap;
+use windows_sys::Win32::Foundation::*;
+use windows_sys::Win32::Graphics::{Dwm::DwmFlush, Gdi::*};
+use windows_sys::Win32::System::{LibraryLoader::GetModuleHandleW, Threading::CreateMutexW};
+use windows_sys::Win32::UI::{HiDpi::*, Input::KeyboardAndMouse::*, Input::*, Shell::*, WindowsAndMessaging::*};
+
+pub fn wide(s: &str) -> Vec<u16> { s.encode_utf16().chain(Some(0)).collect() }
+
+const WM_TRAY: u32 = WM_APP + 1;
+const WM_HELLO: u32 = WM_APP + 2; // a second copy was started
+const HOST_CLASS: &str = "OwlCursorHost";
+const ROOMY: f32 = 1.0e6;
+
+mod id {
+    pub const PAUSE: usize = 1; pub const YARN: usize = 2; pub const HIDE_ARROW: usize = 3; pub const AUTOSTART: usize = 4; pub const QUIT: usize = 5;
+    pub const THEME: usize = 100; pub const SIZE: usize = 200; pub const TRICK: usize = 300;
+}
+
+/// What the raw mouse messages have told us since the last frame.
+#[derive(Default)]
+struct Heard { clicks: [u8; 3], wheel: f32 }
+
+struct Yarn { layer: Layer, x: f32, y: f32, vx: f32, vy: f32, rot: f32, placed: bool }
+
+struct App {
+    host: HWND, inst: HINSTANCE, set: Settings, paused: bool,
+    owl: Owl, layer: Layer, yarn: Option<Yarn>, hider: arrow::Hider,
+    heard: Heard, held: [bool; 3], last_raw_click: Instant,
+    cursors: [(HCURSOR, CursorKind); 5], cursor_gone: Option<Instant>,
+    dpi: f32, menu: bool, busy_screen: bool,
+    last: Instant, next_look: Instant, next_screen_check: Instant,
+    away: bool, taskbar_created: u32, in_tick: bool, last_pointer: (f32, f32),
+}
+
+// Window procedures have no other way to reach the state. Everything runs on one thread.
+static mut APP: *mut App = null_mut();
+fn app() -> Option<&'static mut App> { unsafe { APP.as_mut() } }
+
+pub fn main() {
+    if arrow::run_as_guard() { return; }
+    unsafe {
+        let host_class = wide(HOST_CLASS);
+        CreateMutexW(null(), 1, wide("Local\\OwlCursor.single").as_ptr());
+        if GetLastError() == ERROR_ALREADY_EXISTS {
+            let other = FindWindowW(host_class.as_ptr(), null());
+            if !other.is_null() { PostMessageW(other, WM_HELLO, 0, 0); }
+            return;
+        }
+        SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2); // also in the manifest
+        arrow::install_crash_handlers();
+        let set = Settings::load();
+        if set.hide_arrow { arrow::restore(); } // in case the last run ended badly
+
+        let inst = GetModuleHandleW(null());
+        let layer_class = wide("OwlCursorLayer");
+        for (name, f) in [(&host_class, host_proc as unsafe extern "system" fn(HWND, u32, WPARAM, LPARAM) -> LRESULT), (&layer_class, layer_proc)] {
+            let wc = WNDCLASSW { lpfnWndProc: Some(f), hInstance: inst, lpszClassName: name.as_ptr(), hCursor: LoadCursorW(null_mut(), IDC_ARROW), ..std::mem::zeroed() };
+            RegisterClassW(&wc);
+        }
+        let title = wide("Owl Cursor");
+        let host = CreateWindowExW(WS_EX_TOOLWINDOW, host_class.as_ptr(), title.as_ptr(), WS_POPUP, 0, 0, 0, 0, null_mut(), null_mut(), inst, null_mut());
+        let Some(layer) = Layer::new(layer_class.as_ptr(), title.as_ptr(), inst) else { return };
+        if host.is_null() { return; }
+        let cur = |n| LoadCursorW(null_mut(), n);
+        let now = Instant::now();
+        let mut boxed = Box::new(App {
+            host, inst, set, paused: false, owl: Owl::new(std::process::id() ^ 0x5bd1e995), layer, yarn: None, hider: Default::default(),
+            heard: Default::default(), held: [false; 3], last_raw_click: now,
+            cursors: [(cur(IDC_ARROW), CursorKind::Arrow), (cur(IDC_HAND), CursorKind::Hand), (cur(IDC_IBEAM), CursorKind::Text), (cur(IDC_WAIT), CursorKind::Busy), (cur(IDC_APPSTARTING), CursorKind::Busy)],
+            cursor_gone: None, dpi: 0.0, menu: false, busy_screen: false, last: now, next_look: now, next_screen_check: now, away: false,
+            taskbar_created: RegisterWindowMessageW(wide("TaskbarCreated").as_ptr()), in_tick: false, last_pointer: (0., 0.),
+        });
+        APP = &mut *boxed;
+        let a = &mut *APP;
+
+        // Buttons and wheel, wherever the pointer is, without sitting in the path of the user's input.
+        let dev = RAWINPUTDEVICE { usUsagePage: 1, usUsage: 2, dwFlags: RIDEV_INPUTSINK, hwndTarget: host };
+        RegisterRawInputDevices(&dev, 1, size_of::<RAWINPUTDEVICE>() as u32);
+
+        a.tray(NIM_ADD, None);
+        if !a.set.greeted {
+            a.tray(NIM_MODIFY, Some("Your owl has landed. Right-click its icon down here for colours, sizes, tricks and Quit."));
+            a.set.greeted = true; a.set.save();
+        }
+        a.apply_toys();
+
+        let mut msg: MSG = std::mem::zeroed();
+        'run: loop {
+            while PeekMessageW(&mut msg, null_mut(), 0, 0, PM_REMOVE) != 0 {
+                if msg.message == WM_QUIT { break 'run; }
+                TranslateMessage(&msg); DispatchMessageW(&msg);
+            }
+            let started = Instant::now();
+            tick();
+            let a = &mut *APP;
+            let idle = if a.away || a.paused { 250 } else if a.owl.asleep() { 60 } else if a.owl.calm() && a.yarn_still() { 33 } else { 0 };
+            if idle > 0 {
+                MsgWaitForMultipleObjectsEx(0, null(), idle, QS_ALLINPUT, MWMO_INPUTAVAILABLE); // any mouse message ends the wait
+            } else {
+                DwmFlush(); // wait for the screen's next refresh
+                if started.elapsed() < Duration::from_millis(3) { std::thread::sleep(Duration::from_millis(7)); }
+            }
+        }
+        let a = &mut *APP;
+        a.hider.set(false);
+        a.tray(NIM_DELETE, None);
+        APP = null_mut();
+        drop(boxed);
+    }
+}
+
+fn tick() {
+    let Some(a) = app() else { return };
+    if a.in_tick { return; }
+    a.in_tick = true; unsafe { a.frame() }; a.in_tick = false;
+}
+
+unsafe extern "system" fn layer_proc(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LRESULT {
+    match m { WM_NCHITTEST => HTTRANSPARENT as LRESULT, WM_MOUSEACTIVATE => MA_NOACTIVATE as LRESULT, _ => DefWindowProcW(h, m, w, l) }
+}
+unsafe extern "system" fn host_proc(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LRESULT {
+    let Some(a) = app() else { return DefWindowProcW(h, m, w, l) };
+    match m {
+        WM_INPUT => { a.raw(l as HRAWINPUT); return DefWindowProcW(h, m, w, l); }
+        WM_TIMER => tick(), // only while the tray menu is open and has taken over the message loop
+        WM_TRAY => if matches!(l as u32, WM_RBUTTONUP | WM_LBUTTONUP | WM_CONTEXTMENU) { a.open_menu(); },
+        WM_HELLO => { a.paused = false; a.owl.play(owl::Trick::Hoot); }
+        WM_ENDSESSION => if w != 0 { arrow::restore_if_hidden(); },
+        WM_CLOSE => PostQuitMessage(0),
+        m if m == a.taskbar_created => a.tray(NIM_ADD, None), // Explorer restarted
+        _ => return DefWindowProcW(h, m, w, l),
+    }
+    0
+}
+
+impl App {
+    unsafe fn raw(&mut self, h: HRAWINPUT) {
+        let mut r: RAWINPUT = std::mem::zeroed();
+        let mut n = size_of::<RAWINPUT>() as u32;
+        let got = GetRawInputData(h, RID_INPUT, (&raw mut r).cast(), &mut n, size_of::<RAWINPUTHEADER>() as u32);
+        if got == u32::MAX || got == 0 || r.header.dwType != RIM_TYPEMOUSE { return; }
+        let b = r.data.mouse.Anonymous.Anonymous;
+        let f = b.usButtonFlags as u32;
+        if f == 0 { return; }
+        let swap = GetSystemMetrics(SM_SWAPBUTTON) != 0;
+        for (bit, ix) in [(RI_MOUSE_LEFT_BUTTON_DOWN, swap as usize), (RI_MOUSE_RIGHT_BUTTON_DOWN, 1 - swap as usize), (RI_MOUSE_MIDDLE_BUTTON_DOWN, 2)] {
+            if f & bit != 0 { self.heard.clicks[ix] = self.heard.clicks[ix].saturating_add(1); self.last_raw_click = Instant::now(); }
+        }
+        if f & RI_MOUSE_WHEEL != 0 { self.heard.wheel += b.usButtonData as i16 as f32 / 120.0; }
+    }
+
+    unsafe fn frame(&mut self) {
+        let now = Instant::now();
+        let dt = now - self.last;
+        if dt < Duration::from_millis(5) { return; } // very fast screens: every other refresh is plenty
+        self.last = now;
+
+        // --- pointer ---
+        let mut ci = CURSORINFO { cbSize: size_of::<CURSORINFO>() as u32, ..std::mem::zeroed() };
+        let mut pt = POINT { x: 0, y: 0 };
+        let seen = GetCursorInfo(&mut ci) != 0 && GetCursorPos(&mut pt) != 0; // fails on the lock screen
+        let visible = seen && ci.flags & CURSOR_SHOWING != 0;
+        if visible { self.cursor_gone = None; } else if self.cursor_gone.is_none() { self.cursor_gone = Some(now); }
+        if now >= self.next_screen_check {
+            self.next_screen_check = now + Duration::from_millis(1000);
+            let mut q = 0;
+            self.busy_screen = SHQueryUserNotificationState(&mut q) == 0 && (q == QUNS_RUNNING_D3D_FULL_SCREEN || q == QUNS_PRESENTATION_MODE);
+        }
+        let away = !seen || self.busy_screen || self.cursor_gone.is_some_and(|t| now - t > Duration::from_millis(900));
+        if self.paused || away {
+            self.away = away;
+            self.layer.hide(); if let Some(y) = &mut self.yarn { y.layer.hide(); }
+            self.hider.set(false); self.heard = Default::default();
+            return;
+        }
+        let (px, py) = (pt.x as f32, pt.y as f32);
+        if self.away || self.dpi == 0.0 { self.away = false; self.owl.place(px, py); self.last_pointer = (px, py); }
+
+        // --- screen ---
+        let mon = MonitorFromPoint(pt, MONITOR_DEFAULTTONEAREST);
+        let mut mi = MONITORINFO { cbSize: size_of::<MONITORINFO>() as u32, ..std::mem::zeroed() };
+        GetMonitorInfoW(mon, &mut mi);
+        let rc = mi.rcMonitor;
+        let (mut dx, mut dy) = (96u32, 96u32);
+        GetDpiForMonitor(mon, MDT_EFFECTIVE_DPI, &mut dx, &mut dy);
+        let want = dx as f32 / 96.0;
+        self.dpi = if self.dpi == 0.0 { want } else { self.dpi + (want - self.dpi) * (1.0 - (-dt.as_secs_f32() * 10.0).exp()) };
+        if (self.dpi - want).abs() < 0.005 { self.dpi = want; }
+        let k = SIZES[self.set.size].1 * self.dpi;
+        let open = |x, y| !MonitorFromPoint(POINT { x, y }, MONITOR_DEFAULTTONULL).is_null();
+        let room_top = if open(pt.x, rc.top - 8) { ROOMY } else { (pt.y - rc.top) as f32 };
+        let room_right = if open(rc.right + 8, pt.y) { ROOMY } else { (rc.right - pt.x) as f32 };
+
+        // --- what is under the pointer; and keep our place on top ---
+        if now >= self.next_look {
+            self.next_look = now + Duration::from_millis(90);
+            let was = self.menu;
+            self.menu = is_menu(WindowFromPoint(pt));
+            if self.menu != was || GetWindow(self.layer.hwnd, GW_HWNDPREV) != null_mut() {
+                self.layer.raise(HWND_TOPMOST);
+                if let Some(y) = &self.yarn { y.layer.raise(self.layer.hwnd); }
+            }
+        }
+
+        // --- buttons ---
+        let swap = GetSystemMetrics(SM_SWAPBUTTON) != 0;
+        let keys = if swap { [VK_RBUTTON, VK_LBUTTON, VK_MBUTTON] } else { [VK_LBUTTON, VK_RBUTTON, VK_MBUTTON] };
+        let mut heard = std::mem::take(&mut self.heard);
+        for (ix, key) in keys.iter().enumerate() {
+            let down = GetAsyncKeyState(*key as i32) < 0;
+            // Clicks made by software or a touchpad may not show up as raw input.
+            if down && !self.held[ix] && heard.clicks[ix] == 0 && now - self.last_raw_click > Duration::from_millis(150) { heard.clicks[ix] = 1; }
+            self.held[ix] = down;
+        }
+
+        let hidden = self.hider.set(self.set.hide_arrow);
+        let kind = self.cursors.iter().find(|c| c.0 == ci.hCursor).map_or(CursorKind::Other, |c| c.1);
+        let input = Input {
+            x: px, y: py, unit: k, left: self.held[0], right: self.held[1], middle: self.held[2], clicks: heard.clicks, wheel: heard.wheel,
+            cursor: kind, menu: self.menu, glued: hidden, room_top, room_right,
+        };
+        let dt = dt.as_secs_f32();
+        self.owl.update(dt, &input);
+        self.move_yarn(dt, k, (px, py));
+        self.last_pointer = (px, py);
+
+        // --- paint. ---
+        let (l, t) = ((REACH.0 * k).ceil(), (REACH.1 * k).ceil());
+        let (w, h) = ((l * 2.0) as u32, (t + REACH.2 * k).ceil() as u32);
+        if !self.layer.begin(w, h) { return; }
+        let (wx, wy) = ((self.owl.x - l).floor(), (self.owl.y - t).floor());
+        let (ox, oy) = (self.owl.x - wx, self.owl.y - wy); // keeps sub-pixel motion smooth
+        let size = self.owl.rig.x[BODY_SIZE];
+        let mut cv = Canvas { px: &mut self.layer.pix, ox, oy, k: k * size, alpha: 1.0 };
+        draw_owl(&mut cv, &self.owl.rig.x, THEMES[self.set.theme].1, &self.owl.bits);
+        if hidden && matches!(kind, CursorKind::Arrow | CursorKind::Hand | CursorKind::Busy) {
+            let ks = cv.k; cv.marker((px - self.owl.x) / ks, -(py - self.owl.y) / ks, self.dpi);
+        }
+        self.layer.present(wx as i32, wy as i32);
+    }
+
+    // --- the ball of yarn ---
+    fn yarn_still(&self) -> bool { self.yarn.as_ref().is_none_or(|y| y.vx.hypot(y.vy) < 2.0) }
+    fn apply_toys(&mut self) {
+        if self.set.yarn && self.yarn.is_none() {
+            self.yarn = Layer::new(wide("OwlCursorLayer").as_ptr(), wide("Owl Cursor yarn").as_ptr(), self.inst).map(|layer| Yarn { layer, x: 0., y: 0., vx: 0., vy: 0., rot: 0., placed: false });
+        } else if !self.set.yarn { self.yarn = None; }
+    }
+    unsafe fn move_yarn(&mut self, dt: f32, k: f32, p: (f32, f32)) {
+        let Some(b) = &mut self.yarn else { return };
+        let r = 13.0 * k;
+        let mon = MonitorFromPoint(POINT { x: b.x as i32, y: b.y as i32 }, MONITOR_DEFAULTTONEAREST);
+        let mut mi = MONITORINFO { cbSize: size_of::<MONITORINFO>() as u32, ..std::mem::zeroed() };
+        GetMonitorInfoW(mon, &mut mi);
+        let wa = mi.rcWork;
+        let (x0, y0, x1, y1) = (wa.left as f32 + r, wa.top as f32 + r, wa.right as f32 - r, wa.bottom as f32 - r);
+        if !b.placed { b.placed = true; b.x = (x0 + x1) * 0.5; b.y = y0 + (y1 - y0) * 0.62; b.vx = 260.0 * self.dpi; }
+        // Nudged by whatever the owl runs into it with. Check along the whole path so a fast flick can't jump past.
+        let q = self.last_pointer; let (sx, sy) = (p.0 - q.0, p.1 - q.1);
+        let len2 = sx * sx + sy * sy;
+        let t = if len2 > 0.0 { (((b.x - q.0) * sx + (b.y - q.1) * sy) / len2).clamp(0.0, 1.0) } else { 1.0 };
+        let (nx, ny) = (b.x - (q.0 + sx * t), b.y - (q.1 + sy * t));
+        let d = nx.hypot(ny); let reach = r + 11.0 * k;
+        if d < reach {
+            let (nx, ny) = if d > 0.5 { (nx / d, ny / d) } else { (0.0, -1.0) };
+            let push = ((sx * nx + sy * ny) / dt.max(0.004)).clamp(0.0, 3500.0 * self.dpi) * 0.85 + 60.0 * self.dpi;
+            let along = b.vx * nx + b.vy * ny;
+            if push > along { b.vx += (push - along) * nx; b.vy += (push - along) * ny; }
+            b.x += nx * (reach - d); b.y += ny * (reach - d);
+        }
+        let drag = (-1.5 * dt).exp(); b.vx *= drag; b.vy *= drag;
+        if b.vx.hypot(b.vy) < 4.0 { b.vx = 0.0; b.vy = 0.0; }
+        b.x += b.vx * dt; b.y += b.vy * dt; b.rot -= b.vx * dt / r;
+        if b.x < x0 { b.x = x0; b.vx = b.vx.abs() * 0.7; } else if b.x > x1 { b.x = x1; b.vx = -b.vx.abs() * 0.7; }
+        if b.y < y0 { b.y = y0; b.vy = b.vy.abs() * 0.7; } else if b.y > y1 { b.y = y1; b.vy = -b.vy.abs() * 0.7; }
+        let c = (r + 5.0 * k).ceil(); let side = (c * 2.0) as u32 + 1;
+        if !b.layer.begin(side, side) { return; }
+        let (wx, wy) = ((b.x - c).floor(), (b.y - c).floor());
+        Canvas { px: &mut b.layer.pix, ox: b.x - wx, oy: b.y - wy, k, alpha: 1.0 }.yarn(13.0, b.rot);
+        b.layer.present(wx as i32, wy as i32);
+    }
+
+    // --- tray ---
+    unsafe fn icon(&self) -> HICON {
+        let s = GetSystemMetrics(SM_CXSMICON).max(16) as u32 * 2; // drawn large, Windows scales it down cleanly
+        let Some(mut px) = Pixmap::new(s, s) else { return null_mut() };
+        let mut pose = REST; pose[owl::rig::LID] = 0.0;
+        let k = s as f32 / 74.0;
+        draw_owl(&mut Canvas { px: &mut px, ox: s as f32 * 0.5, oy: s as f32 + 26.0 * k, k, alpha: 1.0 }, &pose, THEMES[self.set.theme].1, &[]);
+        let (color, bits) = layer::dib(s as i32, s as i32);
+        if color.is_null() { return null_mut(); }
+        layer::copy_bgra(&px, bits);
+        let mask = CreateBitmap(s as i32, s as i32, 1, 1, null());
+        let h = CreateIconIndirect(&ICONINFO { fIcon: 1, xHotspot: 0, yHotspot: 0, hbmMask: mask, hbmColor: color });
+        DeleteObject(mask); DeleteObject(color);
+        h
+    }
+    unsafe fn tray(&mut self, what: u32, say: Option<&str>) {
+        let mut n: NOTIFYICONDATAW = std::mem::zeroed();
+        n.cbSize = size_of::<NOTIFYICONDATAW>() as u32; n.hWnd = self.host; n.uID = 1;
+        n.uFlags = NIF_ICON | NIF_MESSAGE | NIF_TIP; n.uCallbackMessage = WM_TRAY; n.hIcon = self.icon();
+        let put = |dst: &mut [u16], s: &str| for (d, c) in dst.iter_mut().zip(wide(s)) { *d = c; };
+        put(&mut n.szTip, if self.paused { "Owl Cursor (paused)" } else { "Owl Cursor" });
+        if let Some(s) = say { n.uFlags |= NIF_INFO; n.dwInfoFlags = NIIF_NONE; put(&mut n.szInfoTitle, "Owl Cursor"); put(&mut n.szInfo, s); }
+        Shell_NotifyIconW(what, &n);
+        if !n.hIcon.is_null() { DestroyIcon(n.hIcon); }
+    }
+    unsafe fn open_menu(&mut self) {
+        let add = |m: HMENU, on: bool, i: usize, s: &str| { AppendMenuW(m, MF_STRING | if on { MF_CHECKED } else { 0 }, i, wide(s).as_ptr()); };
+        let sub = |m: HMENU, c: HMENU, s: &str| { AppendMenuW(m, MF_POPUP, c as usize, wide(s).as_ptr()); };
+        let (m, colours, sizes, tricks) = (CreatePopupMenu(), CreatePopupMenu(), CreatePopupMenu(), CreatePopupMenu());
+        for (i, t) in THEMES.iter().enumerate() { add(colours, i == self.set.theme, id::THEME + i, t.0); }
+        for (i, t) in SIZES.iter().enumerate() { add(sizes, i == self.set.size, id::SIZE + i, t.0); }
+        for (i, t) in TRICKS.iter().enumerate() { add(tricks, false, id::TRICK + i, t.0); }
+        add(m, self.paused, id::PAUSE, "Pause");
+        AppendMenuW(m, MF_SEPARATOR, 0, null());
+        sub(m, colours, "Colour"); sub(m, sizes, "Size"); sub(m, tricks, "Do a trick");
+        add(m, self.set.yarn, id::YARN, "Ball of yarn");
+        add(m, self.set.hide_arrow, id::HIDE_ARROW, "Hide the arrow (the owl is the pointer)");
+        add(m, settings::autostart(), id::AUTOSTART, "Start with Windows");
+        AppendMenuW(m, MF_SEPARATOR, 0, null());
+        add(m, false, id::QUIT, "Quit");
+        let mut p = POINT { x: 0, y: 0 }; GetCursorPos(&mut p);
+        SetForegroundWindow(self.host);
+        SetTimer(self.host, 1, 15, None); // keep the owl moving while the menu is open
+        let pick = TrackPopupMenu(m, TPM_RETURNCMD | TPM_NONOTIFY | TPM_RIGHTBUTTON, p.x, p.y, 0, self.host, null()) as usize;
+        KillTimer(self.host, 1);
+        PostMessageW(self.host, WM_NULL, 0, 0);
+        DestroyMenu(m);
+        self.chosen(pick);
+    }
+    unsafe fn chosen(&mut self, pick: usize) {
+        match pick {
+            0 => return,
+            id::PAUSE => { self.paused = !self.paused; if !self.paused { self.away = true; } }
+            id::YARN => { self.set.yarn = !self.set.yarn; self.apply_toys(); }
+            id::HIDE_ARROW => self.set.hide_arrow = !self.set.hide_arrow,
+            id::AUTOSTART => settings::set_autostart(!settings::autostart()),
+            id::QUIT => PostQuitMessage(0),
+            t if (id::THEME..id::THEME + THEMES.len()).contains(&t) => self.set.theme = t - id::THEME,
+            s if (id::SIZE..id::SIZE + SIZES.len()).contains(&s) => self.set.size = s - id::SIZE,
+            t if (id::TRICK..id::TRICK + TRICKS.len()).contains(&t) => self.owl.play(TRICKS[t - id::TRICK].1),
+            _ => {}
+        }
+        self.set.save();
+        self.tray(NIM_MODIFY, None);
+    }
+}
+
+unsafe fn is_menu(h: HWND) -> bool {
+    if h.is_null() { return false; }
+    [h, GetAncestor(h, GA_ROOT)].iter().any(|h| {
+        let mut b = [0u16; 128];
+        let n = GetClassNameW(*h, b.as_mut_ptr(), 128).max(0) as usize;
+        let c = String::from_utf16_lossy(&b[..n]);
+        c == "#32768" || c.contains("PopupWindowSiteBridge") || c.contains("Xaml_WindowedPopup")
+    })
+}

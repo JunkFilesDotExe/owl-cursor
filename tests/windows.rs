@@ -1,0 +1,137 @@
+//! Drives the real program on a real desktop: moves the mouse, clicks, takes pictures, kills it.
+//! Pictures go to target/shots. Run with: cargo test --release --test windows -- --nocapture
+#![cfg(windows)]
+use std::path::{Path, PathBuf};
+use std::process::{Child, Command};
+use std::ptr::{null, null_mut};
+use std::time::Duration;
+use windows_sys::Win32::Foundation::*;
+use windows_sys::Win32::Graphics::Gdi::*;
+use windows_sys::Win32::System::{ProcessStatus::*, Threading::*};
+use windows_sys::Win32::UI::{HiDpi::*, Input::KeyboardAndMouse::*, WindowsAndMessaging::*};
+
+fn wide(s: &str) -> Vec<u16> { s.encode_utf16().chain(Some(0)).collect() }
+fn nap(ms: u64) { std::thread::sleep(Duration::from_millis(ms)); }
+fn find(class: &str) -> HWND { unsafe { FindWindowW(wide(class).as_ptr(), null()) } }
+fn class_of(h: HWND) -> String { let mut b = [0u16; 128]; let n = unsafe { GetClassNameW(h, b.as_mut_ptr(), 128) }; String::from_utf16_lossy(&b[..n as usize]) }
+fn wait_for(what: &str, ms: u64, f: impl Fn() -> bool) { for _ in 0..ms / 50 { if f() { return; } nap(50); } panic!("timed out waiting for: {what}"); }
+
+fn mouse(flags: u32, dx: i32, dy: i32, data: i32) {
+    let i = INPUT { r#type: INPUT_MOUSE, Anonymous: INPUT_0 { mi: MOUSEINPUT { dx, dy, mouseData: data as u32, dwFlags: flags, time: 0, dwExtraInfo: 0 } } };
+    assert_eq!(unsafe { SendInput(1, &i, size_of::<INPUT>() as i32) }, 1, "SendInput");
+}
+fn go(x: i32, y: i32) {
+    let (w, h) = unsafe { (GetSystemMetrics(SM_CXSCREEN), GetSystemMetrics(SM_CYSCREEN)) };
+    mouse(MOUSEEVENTF_MOVE | MOUSEEVENTF_ABSOLUTE, (x * 65536 + 32768) / w, (y * 65536 + 32768) / h, 0);
+}
+fn glide(a: (i32, i32), b: (i32, i32), steps: i32, mut each: impl FnMut(i32)) { for n in 1..=steps { go(a.0 + (b.0 - a.0) * n / steps, a.1 + (b.1 - a.1) * n / steps); nap(15); each(n); } }
+
+fn shoot(dir: &Path, name: &str) {
+    unsafe {
+        let (w, h) = (GetSystemMetrics(SM_CXSCREEN), GetSystemMetrics(SM_CYSCREEN));
+        let scr = GetDC(null_mut()); let dc = CreateCompatibleDC(scr);
+        let mut bi: BITMAPINFO = std::mem::zeroed();
+        bi.bmiHeader = BITMAPINFOHEADER { biSize: size_of::<BITMAPINFOHEADER>() as u32, biWidth: w, biHeight: -h, biPlanes: 1, biBitCount: 32, ..std::mem::zeroed() };
+        let mut bits = null_mut(); let bm = CreateDIBSection(dc, &bi, DIB_RGB_COLORS, &mut bits, null_mut(), 0);
+        let old = SelectObject(dc, bm); BitBlt(dc, 0, 0, w, h, scr, 0, 0, SRCCOPY | CAPTUREBLT);
+        let mut ci = CURSORINFO { cbSize: size_of::<CURSORINFO>() as u32, ..std::mem::zeroed() };
+        if GetCursorInfo(&mut ci) != 0 { let mut ii: ICONINFO = std::mem::zeroed(); GetIconInfo(ci.hCursor, &mut ii);
+            DrawIconEx(dc, ci.ptScreenPos.x - ii.xHotspot as i32, ci.ptScreenPos.y - ii.yHotspot as i32, ci.hCursor, 0, 0, 0, null_mut(), DI_NORMAL); DeleteObject(ii.hbmMask); DeleteObject(ii.hbmColor); }
+        GdiFlush();
+        let mut p = tiny_skia::Pixmap::new(w as u32, h as u32).unwrap();
+        let src = std::slice::from_raw_parts(bits as *const u8, (w * h * 4) as usize);
+        for (d, s) in p.data_mut().chunks_exact_mut(4).zip(src.chunks_exact(4)) { d.copy_from_slice(&[s[2], s[1], s[0], 255]); }
+        p.save_png(dir.join(format!("{name}.png"))).unwrap();
+        SelectObject(dc, old); DeleteObject(bm); DeleteDC(dc); ReleaseDC(null_mut(), scr);
+    }
+}
+/// Does the system arrow currently draw anything?
+fn arrow_visible() -> bool {
+    unsafe {
+        let scr = GetDC(null_mut()); let dc = CreateCompatibleDC(scr); let bm = CreateCompatibleBitmap(scr, 64, 64); let old = SelectObject(dc, bm);
+        let r = RECT { left: 0, top: 0, right: 64, bottom: 64 }; FillRect(dc, &r, GetStockObject(GRAY_BRUSH));
+        let bg = GetPixel(dc, 63, 63);
+        DrawIconEx(dc, 0, 0, LoadCursorW(null_mut(), IDC_ARROW), 0, 0, 0, null_mut(), DI_NORMAL);
+        let any = (0..48).any(|y| (0..48).any(|x| GetPixel(dc, x, y) != bg));
+        SelectObject(dc, old); DeleteObject(bm); DeleteDC(dc); ReleaseDC(null_mut(), scr);
+        any
+    }
+}
+fn start(appdata: &Path, settings: &str) -> Child {
+    let d = appdata.join("OwlCursor"); std::fs::create_dir_all(&d).unwrap(); std::fs::write(d.join("settings.txt"), settings).unwrap();
+    let c = Command::new(env!("CARGO_BIN_EXE_owl-cursor")).env("APPDATA", appdata).spawn().unwrap();
+    wait_for("the owl's window", 8000, || { let h = find("OwlCursorLayer"); !h.is_null() && unsafe { IsWindowVisible(h) } != 0 });
+    c
+}
+fn quit(c: &mut Child) { unsafe { PostMessageW(find("OwlCursorHost"), WM_CLOSE, 0, 0); } let mut c2 = false; for _ in 0..100 { if c.try_wait().unwrap().is_some() { c2 = true; break; } nap(50); } assert!(c2, "did not quit when asked"); }
+fn cpu_ms(c: &Child) -> u64 {
+    use std::os::windows::io::AsRawHandle;
+    let z = FILETIME { dwLowDateTime: 0, dwHighDateTime: 0 }; let (mut a, mut b, mut k, mut u) = (z, z, z, z);
+    unsafe { GetProcessTimes(c.as_raw_handle() as HANDLE, &mut a, &mut b, &mut k, &mut u); }
+    let f = |t: FILETIME| ((t.dwHighDateTime as u64) << 32 | t.dwLowDateTime as u64) / 10000; f(k) + f(u)
+}
+fn mem_mb(c: &Child) -> f32 {
+    use std::os::windows::io::AsRawHandle;
+    let mut m: PROCESS_MEMORY_COUNTERS_EX = unsafe { std::mem::zeroed() }; let n = size_of::<PROCESS_MEMORY_COUNTERS_EX>() as u32;
+    unsafe { K32GetProcessMemoryInfo(c.as_raw_handle() as HANDLE, (&raw mut m).cast(), n); } m.PrivateUsage as f32 / 1048576.0
+}
+fn layer_at() -> (i32, i32, i32, i32) { let mut r = RECT { left: 0, top: 0, right: 0, bottom: 0 }; unsafe { GetWindowRect(find("OwlCursorLayer"), &mut r); } (r.left, r.top, r.right, r.bottom) }
+
+#[test]
+fn whole_program() {
+    unsafe { SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2); }
+    let shots = PathBuf::from(std::env::var_os("OWL_SHOTS").unwrap_or("target/shots".into())); std::fs::create_dir_all(&shots).unwrap();
+    let appdata = std::env::temp_dir().join(format!("owl-test-{}", std::process::id()));
+    assert!(arrow_visible(), "the arrow should be there to begin with");
+    let front = unsafe { GetForegroundWindow() };
+
+    // 1. It follows, and it never gets in the way.
+    go(300, 400);
+    let mut owl = start(&appdata, "greeted=yes\nyarn=yes\n");
+    for (x, y) in [(700, 420), (420, 300)] {
+        glide((300, 400), (x, y), 20, |n| if n == 14 { shoot(&shots, &format!("1-fly-{x}")); });
+        nap(1500);
+        let r = layer_at(); let mid = (r.0 + r.2) / 2;
+        assert!((mid - x).abs() <= 3 && r.1 < y && r.3 > y, "owl window {r:?} is not at {x},{y}");
+        for up in [0, 15, 35, 55] {
+            let under = class_of(unsafe { WindowFromPoint(POINT { x, y: y - up }) });
+            assert!(!under.starts_with("OwlCursor"), "the owl would catch a click {up}px above the pointer");
+        }
+        shoot(&shots, &format!("1-perch-{x}"));
+    }
+    assert_eq!(unsafe { GetForegroundWindow() }, front, "it took the focus");
+    assert!(arrow_visible(), "the arrow must stay unless asked");
+
+    // 2. Moves.
+    mouse(MOUSEEVENTF_WHEEL, 0, 0, 120); nap(110); shoot(&shots, "2-tumble"); nap(900);
+    mouse(MOUSEEVENTF_MIDDLEDOWN, 0, 0, 0); mouse(MOUSEEVENTF_MIDDLEUP, 0, 0, 0); nap(230); shoot(&shots, "2-flap"); nap(900);
+    mouse(MOUSEEVENTF_RIGHTDOWN, 0, 0, 0); mouse(MOUSEEVENTF_RIGHTUP, 0, 0, 0); nap(250); shoot(&shots, "2-rightclick"); nap(700);
+    glide((420, 300), (470, 340), 10, |_| {}); nap(600); shoot(&shots, "2-over-menu");
+    for up in [0, KEYEVENTF_KEYUP] { let i = INPUT { r#type: INPUT_KEYBOARD, Anonymous: INPUT_0 { ki: KEYBDINPUT { wVk: VK_ESCAPE, wScan: 0, dwFlags: up, time: 0, dwExtraInfo: 0 } } }; unsafe { SendInput(1, &i, size_of::<INPUT>() as i32); } }
+    nap(300);
+    mouse(MOUSEEVENTF_LEFTDOWN, 0, 0, 0); glide((470, 340), (640, 400), 30, |n| if n == 24 { shoot(&shots, "2-drag"); }); mouse(MOUSEEVENTF_LEFTUP, 0, 0, 0);
+    go(600, 2); nap(1500); shoot(&shots, "2-top-edge");
+    let r = layer_at(); assert!(r.3 > 60, "hidden above the screen: {r:?}");
+
+    // 3. A second copy bows out.
+    let mut second = Command::new(env!("CARGO_BIN_EXE_owl-cursor")).env("APPDATA", &appdata).spawn().unwrap();
+    wait_for("the second copy to leave", 5000, || find("OwlCursorHost") != null_mut()); nap(1000);
+    assert!(second.try_wait().unwrap().is_some() && owl.try_wait().unwrap().is_none());
+
+    // 4. Cost.
+    go(500, 500); nap(4000); let c0 = cpu_ms(&owl); nap(5000); let idle = (cpu_ms(&owl) - c0) as f32 / 50.0;
+    let c0 = cpu_ms(&owl); let t = std::time::Instant::now();
+    for n in 0..200 { let a = n as f32 * 0.09; go(500 + (a.cos() * 250.0) as i32, 380 + (a.sin() * 200.0) as i32); nap(15); }
+    let busy = (cpu_ms(&owl) - c0) as f32 / t.elapsed().as_millis() as f32 * 100.0;
+    println!("COST: {idle:.1}% of one core at rest, {busy:.1}% while flying, {:.1} MB private memory", mem_mb(&owl));
+    quit(&mut owl);
+
+    // 5. Being the pointer: the arrow goes, and comes back however the program ends.
+    let hide = "greeted=yes\nhide_arrow=yes\ncolour=Tawny\n";
+    go(400, 420); let mut owl = start(&appdata, hide); wait_for("the arrow to hide", 4000, || !arrow_visible()); nap(600); shoot(&shots, "5-owl-is-pointer");
+    quit(&mut owl); wait_for("the arrow after quitting", 4000, arrow_visible);
+    let mut owl = start(&appdata, hide); wait_for("the arrow to hide again", 4000, || !arrow_visible());
+    owl.kill().unwrap(); owl.wait().unwrap(); // the same as End task
+    wait_for("the arrow after being killed", 5000, arrow_visible);
+    let _ = std::fs::remove_dir_all(&appdata);
+}

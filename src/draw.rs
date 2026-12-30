@@ -26,6 +26,9 @@ impl Theme {
     }
 }
 
+/// How far the owl can stretch from its feet in any pose, in owl units: sideways, up, down.
+pub const REACH: (f32, f32, f32) = (112.0, 150.0, 42.0);
+
 const TILT: f32 = 0.30; // we look slightly down on the owl
 fn cam(p: V3) -> V3 { let (s, c) = TILT.sin_cos(); v3(p.x, p.y * c - p.z * s, p.z * c + p.y * s) }
 fn cam_m(m: M3) -> M3 { M3::rx(TILT) * m }
