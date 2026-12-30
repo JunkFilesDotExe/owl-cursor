@@ -37,7 +37,7 @@ fn main() {
         let (ox, oy) = (cw as f32 * 0.5, ch as f32 * 0.86);
         let size = o.rig.x[SIZE]; draw_owl(&mut Canvas { px: &mut c, ox, oy, k: k * size, alpha: 1.0 }, &o.rig.x, theme, &o.bits); arrow(&mut c, ox + (i.x - o.x), oy + (i.y - o.y), 1.2); cells.push(c);
     };
-    let base = Input { x: 500., y: 500., unit: k, room_top: 999., room_right: 999., ..Default::default() };
+    let base = Input { x: 500., y: 500., unit: k, room_top: 999., room_right: 999., room_left: 999., hour: 0.0, ..Default::default() };
     for (f, times) in &scenes {
         let mut o = Owl::new(9); let mut n = 0; let dt = 1.0 / 120.0; let mut frame = 0;
         while n < times.len() { let t = frame as f32 * dt; let mut i = base; f(t, &mut i); o.update(dt, &i); if t >= times[n] { shot(&o, &i); n += 1; } frame += 1; }

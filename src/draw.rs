@@ -27,7 +27,7 @@ impl Theme {
 }
 
 /// How far the owl can stretch from its feet in any pose, in owl units: sideways, up, down.
-pub const REACH: (f32, f32, f32) = (112.0, 150.0, 42.0);
+pub const REACH: (f32, f32, f32) = (112.0, 150.0, 58.0);
 
 const TILT: f32 = 0.30; // we look slightly down on the owl
 fn cam(p: V3) -> V3 { let (s, c) = TILT.sin_cos(); v3(p.x, p.y * c - p.z * s, p.z * c + p.y * s) }
@@ -112,7 +112,7 @@ struct Part { z: f32, solids: Vec<(Solid, u32)>, marks: Vec<Mark> }
 
 /// Things that float around the owl. Position is in owl units, y up, from the feet.
 #[derive(Clone, Copy)]
-pub enum Bit { Zed, Feather }
+pub enum Bit { Zed, Feather, Heart, Pellet }
 #[derive(Clone, Copy)]
 pub struct Particle { pub kind: Bit, pub x: f32, pub y: f32, pub vx: f32, pub vy: f32, pub rot: f32, pub age: f32, pub life: f32 }
 
@@ -279,9 +279,13 @@ pub fn draw_owl(cv: &mut Canvas, x: &[f32; N], theme: Theme, bits: &[Particle]) 
         let mut marks = vec![];
         let mut solids = vec![];
         let front = hm.0[2].z;
+        let gape = x[BEAK].clamp(0.0, 1.2);
         let beak_base = head.c + hm * v3(0., -4.0, 20.0);
-        let beak_tip = head.c + hm * v3(0., -12.5, 26.5);
+        let beak_tip = head.c + hm * v3(0., -12.5 + gape * 4.5, 26.5);
         let beak = vec![(beak_base, 4.0), (beak_tip, 1.0)];
+        let hinge = |x: f32, y: f32, z: f32| head.c + hm * v3(x, y, z);
+        let mouth = vec![(hinge(-4.6, -8.0, 20.0), 2.2), (hinge(4.6, -8.0, 20.0), 2.2), (hinge(0., -11.0 - gape * 7.0, 21.0), 1.5 + gape * 2.6)];
+        let jaw = vec![(hinge(-2.2, -12.5 - gape * 8.5, 21.0), 1.7), (hinge(2.2, -12.5 - gape * 8.5, 21.0), 1.7), (hinge(0., -14.0 - gape * 9.0, 22.0), 1.6)];
         if front < 0.15 { solids.push((Solid::Skin(beak.clone()), p.beak)); }
         for s in [-1.0f32, 1.0] {
             let perk = x[TUFT];
@@ -301,13 +305,18 @@ pub fn draw_owl(cv: &mut Canvas, x: &[f32; N], theme: Theme, bits: &[Particle]) 
             let lid = (x[LID] + if s > 0.0 { x[WINK] } else { 0.0 }).clamp(0.0, 1.0);
             if lid < 0.93 {
                 if let Some(d) = head.decal(e, &disc(r)) { marks.push(Mark::Fill(d, p.iris)); }
+                if x[DIZZY] > 0.35 {
+                    let coil: Vec<P2> = (0..30).map(|i| { let t = i as f32 / 29.0; let a = s * (x[SPIN] + t * 13.5); let q = 0.6 + t * 7.0; (a.cos() * q, a.sin() * q) }).collect();
+                    if let Some(d) = head.decal(e, &coil) { marks.push(Mark::Line(d, 1.9, p.pupil)); }
+                }
                 let pr = 5.6 + 1.7 * x[PUPIL].clamp(-1.4, 1.3);
                 let room = r - pr - 0.4;
                 let (gx, gy) = (x[GX].clamp(-1., 1.) * room - s * 0.5, x[GY].clamp(-1., 1.) * room);
                 let shape: Vec<P2> = disc(pr).iter().map(|q| (q.0 + gx, q.1 + gy)).collect();
-                if let Some(d) = head.decal(e, &shape) { marks.push(Mark::Fill(d, p.pupil)); }
+                let clear = x[DIZZY] <= 0.35;
+                if let Some(d) = head.decal(e, &shape) { if clear { marks.push(Mark::Fill(d, p.pupil)); } }
                 let (hp, vis) = head.on(head.near(e, (gx, gy)));
-                if vis { marks.push(Mark::Dot((hp.0 - pr * 0.33, hp.1 + pr * 0.38), pr * 0.30, 0xffffff)); }
+                if vis && clear { marks.push(Mark::Dot((hp.0 - pr * 0.33, hp.1 + pr * 0.38), pr * 0.30, 0xffffff)); }
             }
             if lid > 0.02 {
                 // Upper lid: the part of the eye above a falling line.
@@ -321,7 +330,13 @@ pub fn draw_owl(cv: &mut Canvas, x: &[f32; N], theme: Theme, bits: &[Particle]) 
                 if let Some(d) = head.decal(e, &arc) { marks.push(Mark::Line(d, 2.5, p.lash)); }
             }
         }
-        if front >= 0.15 { marks.push(Mark::Fill(skin(&beak, 0.0), p.beak)); }
+        if front >= 0.15 {
+            if gape > 0.12 {
+                marks.push(Mark::Fill(skin(&jaw, 0.0), p.beak)); marks.push(Mark::Fill(skin(&mouth, 0.0), 0xa8323f));
+                marks.push(Mark::Fill(skin(&[(hinge(0., -11.5 - gape * 7.0, 22.0), 0.8 + gape * 1.7)], 0.0), 0xf08a92));
+            }
+            marks.push(Mark::Fill(skin(&beak, 0.0), p.beak));
+        }
         parts.push(Part { z: head.c.z + 3.0, solids, marks });
     }
 
@@ -361,6 +376,17 @@ pub fn draw_owl(cv: &mut Canvas, x: &[f32; N], theme: Theme, bits: &[Particle]) 
                 let z: Vec<P2> = [(-5., 5.), (5., 5.), (-5., -5.), (5., -5.)].iter().map(|q| tr(*q, k)).collect();
                 cv.line(&z, 6.6 * k, p.outline, 1.0);
                 cv.line(&z, 2.9 * k, if theme == Theme::Snowy { 0xffffff } else { p.arm }, 1.0);
+            }
+            Bit::Heart => {
+                let h: Vec<P2> = (0..32).map(|i| { let a = i as f32 / 32.0 * std::f32::consts::TAU; let (s, c) = a.sin_cos();
+                    tr((s * s * s * 6.4, (13.0 * c - 5.0 * (2.0 * a).cos() - 2.0 * (3.0 * a).cos() - (4.0 * a).cos()) * 0.4), g) }).collect();
+                let mut ring = h.clone(); ring.push(h[0]); ring.push(h[1]);
+                cv.line(&ring, 4.4 * g, p.outline, 1.0); cv.fill(&h, 0xe8506e);
+            }
+            Bit::Pellet => {
+                let blob = |r: f32| -> Vec<P2> { ellipse(6.0 + r, 4.0 + r).iter().map(|q| tr(*q, g)).collect() };
+                cv.fill(&blob(2.4), p.outline); cv.fill(&blob(0.0), 0x6e6258);
+                cv.line(&[tr((-3.0, 0.6), g), tr((0.4, 1.6), g)], 1.5 * g, 0xe9e2d6, 1.0); cv.line(&[tr((0.8, -1.4), g), tr((3.4, -0.4), g)], 1.5 * g, 0xe9e2d6, 1.0);
             }
             Bit::Feather => {
                 let vane: Vec<P2> = (0..24).map(|i| {

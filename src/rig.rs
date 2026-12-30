@@ -43,6 +43,9 @@ channels! {
     PUPIL  = 14.0, 0.60,  0.0;   // -1 small, +1 huge
     GX     = 26.0, 0.90,  0.0;
     GY     = 26.0, 0.90,  0.0;
+    BEAK   = 26.0, 0.80,  0.0;   // 0 closed, 1 wide open
+    DIZZY  = 9.0,  0.90,  0.0;   // spirals in place of pupils
+    SPIN   = 30.0, 1.00,  0.0;   // which way the spirals point
     SIZE   = 13.0, 0.75,  1.0;
 }
 

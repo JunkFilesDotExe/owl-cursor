@@ -92,7 +92,7 @@ fn whole_program() {
 
     // 1. It follows, and it never gets in the way.
     go(300, 400);
-    let mut owl = start(&appdata, "greeted=yes\nyarn=yes\n");
+    let mut owl = start(&appdata, "greeted=yes\nyarn=yes\nlanguage=en\n");
     for (x, y) in [(700, 420), (420, 300)] {
         glide((300, 400), (x, y), 20, |n| if n == 14 { shoot(&shots, &format!("1-fly-{x}")); });
         nap(1500);
@@ -118,8 +118,22 @@ fn whole_program() {
     for up in [0, KEYEVENTF_KEYUP] { let i = INPUT { r#type: INPUT_KEYBOARD, Anonymous: INPUT_0 { ki: KEYBDINPUT { wVk: VK_ESCAPE, wScan: 0, dwFlags: up, time: 0, dwExtraInfo: 0 } } }; unsafe { SendInput(1, &i, size_of::<INPUT>() as i32); } }
     nap(300);
     mouse(MOUSEEVENTF_LEFTDOWN, 0, 0, 0); glide((470, 340), (640, 400), 30, |n| if n == 24 { shoot(&shots, "2-drag"); }); mouse(MOUSEEVENTF_LEFTUP, 0, 0, 0);
+    // Typing (a harmless key) and hiding behind the side of the screen.
+    let tap = |up| { let i = INPUT { r#type: INPUT_KEYBOARD, Anonymous: INPUT_0 { ki: KEYBDINPUT { wVk: VK_SHIFT, wScan: 0, dwFlags: up, time: 0, dwExtraInfo: 0 } } }; unsafe { SendInput(1, &i, size_of::<INPUT>() as i32); } };
+    for n in 0..14 { nap(70); tap(0); nap(70); tap(KEYEVENTF_KEYUP); if n == 12 { shoot(&shots, "2-typing"); } }
+    go(0, 400); nap(3600); shoot(&shots, "2-peek");
+    for n in 0..40 { go(600 + if n / 3 % 2 == 0 { 160 } else { -160 }, 300); nap(16); } go(600, 300); nap(900); shoot(&shots, "2-dizzy");
     go(600, 2); nap(1500); shoot(&shots, "2-top-edge");
     let r = layer_at(); assert!(r.3 > 60, "hidden above the screen: {r:?}");
+
+    // The tray menu, in both languages. The trick list is opened with the keyboard.
+    let key = |vk| { for up in [0, KEYEVENTF_KEYUP] { let i = INPUT { r#type: INPUT_KEYBOARD, Anonymous: INPUT_0 { ki: KEYBDINPUT { wVk: vk, wScan: 0, dwFlags: up, time: 0, dwExtraInfo: 0 } } }; unsafe { SendInput(1, &i, size_of::<INPUT>() as i32); } nap(60); } };
+    let open_menu = |name: &str| {
+        go(300, 200); nap(300); unsafe { PostMessageW(find("OwlCursorHost"), WM_APP + 1, 0, WM_RBUTTONUP as LPARAM); }
+        wait_for("the tray menu", 3000, || !find("#32768").is_null()); for _ in 0..4 { key(VK_DOWN); } key(VK_RIGHT); nap(400); shoot(&shots, name); for _ in 0..3 { key(VK_ESCAPE); } nap(200);
+    };
+    open_menu("3-menu-en");
+    quit(&mut owl); go(420, 300); owl = start(&appdata, "greeted=no\nyarn=yes\nlanguage=ru\n"); nap(1200); shoot(&shots, "3-hello-ru"); open_menu("3-menu-ru");
 
     // 3. A second copy bows out.
     let mut second = Command::new(env!("CARGO_BIN_EXE_owl-cursor")).env("APPDATA", &appdata).spawn().unwrap();

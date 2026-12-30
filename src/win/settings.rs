@@ -1,4 +1,5 @@
 //! Choices from the tray menu, kept in %APPDATA%\OwlCursor\settings.txt, and the optional autostart entry.
+use super::lang::CHOICES;
 use owl::Theme;
 use std::path::PathBuf;
 use windows_sys::Win32::System::Registry::*;
@@ -6,17 +7,18 @@ use windows_sys::Win32::System::Registry::*;
 pub const SIZES: [(&str, f32); 4] = [("Small", 0.55), ("Medium", 0.74), ("Large", 1.0), ("Huge", 1.5)];
 pub const THEMES: [(&str, Theme); 3] = [("Midnight", Theme::Midnight), ("Tawny", Theme::Tawny), ("Snowy", Theme::Snowy)];
 
-pub struct Settings { pub theme: usize, pub size: usize, pub hide_arrow: bool, pub yarn: bool, pub greeted: bool }
+pub struct Settings { pub theme: usize, pub size: usize, pub hide_arrow: bool, pub yarn: bool, pub greeted: bool, pub lang: usize }
 fn path() -> Option<PathBuf> { Some(PathBuf::from(std::env::var_os("APPDATA")?).join("OwlCursor").join("settings.txt")) }
 impl Settings {
     pub fn load() -> Settings {
-        let mut s = Settings { theme: 0, size: 1, hide_arrow: false, yarn: false, greeted: false };
+        let mut s = Settings { theme: 0, size: 1, hide_arrow: false, yarn: false, greeted: false, lang: 0 };
         let text = path().and_then(|p| std::fs::read_to_string(p).ok()).unwrap_or_default();
         for (k, v) in text.lines().filter_map(|l| l.split_once('=')) {
             let (k, v) = (k.trim(), v.trim());
             match k {
                 "colour" => s.theme = THEMES.iter().position(|t| t.0.eq_ignore_ascii_case(v)).unwrap_or(0),
                 "size" => s.size = SIZES.iter().position(|t| t.0.eq_ignore_ascii_case(v)).unwrap_or(1),
+                "language" => s.lang = CHOICES.iter().position(|c| c.0 == v).unwrap_or(0),
                 "hide_arrow" => s.hide_arrow = v == "yes", "yarn" => s.yarn = v == "yes", "greeted" => s.greeted = v == "yes",
                 _ => {}
             }
@@ -27,8 +29,8 @@ impl Settings {
         let yn = |b| if b { "yes" } else { "no" };
         let Some(p) = path() else { return };
         if let Some(d) = p.parent() { let _ = std::fs::create_dir_all(d); }
-        let _ = std::fs::write(p, format!("colour={}\r\nsize={}\r\nhide_arrow={}\r\nyarn={}\r\ngreeted={}\r\n",
-            THEMES[self.theme].0, SIZES[self.size].0, yn(self.hide_arrow), yn(self.yarn), yn(self.greeted)));
+        let _ = std::fs::write(p, format!("colour={}\r\nsize={}\r\nhide_arrow={}\r\nyarn={}\r\ngreeted={}\r\nlanguage={}\r\n",
+            THEMES[self.theme].0, SIZES[self.size].0, yn(self.hide_arrow), yn(self.yarn), yn(self.greeted), CHOICES[self.lang].0));
     }
 }
 
