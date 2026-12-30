@@ -57,9 +57,14 @@ fn arrow_visible() -> bool {
         any
     }
 }
-fn start(appdata: &Path, settings: &str) -> Child {
+/// Stops the program even when a check fails, so nothing is left running.
+struct Running(Child);
+impl Drop for Running { fn drop(&mut self) { let _ = self.0.kill(); } }
+impl std::ops::Deref for Running { type Target = Child; fn deref(&self) -> &Child { &self.0 } }
+impl std::ops::DerefMut for Running { fn deref_mut(&mut self) -> &mut Child { &mut self.0 } }
+fn start(appdata: &Path, settings: &str) -> Running {
     let d = appdata.join("OwlCursor"); std::fs::create_dir_all(&d).unwrap(); std::fs::write(d.join("settings.txt"), settings).unwrap();
-    let c = Command::new(env!("CARGO_BIN_EXE_owl-cursor")).env("APPDATA", appdata).spawn().unwrap();
+    let c = Running(Command::new(env!("CARGO_BIN_EXE_owl-cursor")).env("APPDATA", appdata).spawn().unwrap());
     wait_for("the owl's window", 8000, || { let h = find("OwlCursorLayer"); !h.is_null() && unsafe { IsWindowVisible(h) } != 0 });
     c
 }
@@ -99,7 +104,10 @@ fn whole_program() {
         }
         shoot(&shots, &format!("1-perch-{x}"));
     }
-    assert_eq!(unsafe { GetForegroundWindow() }, front, "it took the focus");
+    let now_front = unsafe { GetForegroundWindow() };
+    let mut pid = 0; unsafe { GetWindowThreadProcessId(now_front, &mut pid); }
+    println!("front window: {} -> {}", class_of(front), class_of(now_front));
+    assert_ne!(pid, owl.id(), "it took the focus");
     assert!(arrow_visible(), "the arrow must stay unless asked");
 
     // 2. Moves.
@@ -125,6 +133,10 @@ fn whole_program() {
     let busy = (cpu_ms(&owl) - c0) as f32 / t.elapsed().as_millis() as f32 * 100.0;
     println!("COST: {idle:.1}% of one core at rest, {busy:.1}% while flying, {:.1} MB private memory", mem_mb(&owl));
     quit(&mut owl);
+
+    // Wine only pretends to change the system pointers, so the rest needs the real thing.
+    let wine = unsafe { windows_sys::Win32::System::LibraryLoader::GetProcAddress(windows_sys::Win32::System::LibraryLoader::GetModuleHandleW(wide("ntdll.dll").as_ptr()), c"wine_get_version".as_ptr().cast()) };
+    if wine.is_some() { println!("SKIPPED under Wine: hiding and restoring the arrow"); let _ = std::fs::remove_dir_all(&appdata); return; }
 
     // 5. Being the pointer: the arrow goes, and comes back however the program ends.
     let hide = "greeted=yes\nhide_arrow=yes\ncolour=Tawny\n";

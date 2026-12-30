@@ -50,7 +50,8 @@ pub fn main() {
     if arrow::run_as_guard() { return; }
     unsafe {
         let host_class = wide(HOST_CLASS);
-        CreateMutexW(null(), 1, wide("Local\\OwlCursor.single").as_ptr());
+        let mutex = wide("Local\\OwlCursor.single"); // kept alive: freeing it could overwrite the error we read next
+        CreateMutexW(null(), 1, mutex.as_ptr());
         if GetLastError() == ERROR_ALREADY_EXISTS {
             let other = FindWindowW(host_class.as_ptr(), null());
             if !other.is_null() { PostMessageW(other, WM_HELLO, 0, 0); }

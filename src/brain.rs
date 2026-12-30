@@ -110,7 +110,7 @@ impl Owl {
         self.pspeed += (pdx.hypot(pdy) / dt - self.pspeed) * (1.0 - (-dt * 14.0).exp());
         let any_click = i.clicks.iter().any(|c| *c > 0);
         if moved || any_click || i.wheel != 0.0 || i.left || i.right || i.middle || i.cursor == CursorKind::Busy {
-            if self.still > ASLEEP { self.trick = Some((Trick::Ruffle, 0.0)); self.stare = 0.8; }
+            if self.still > ASLEEP { self.trick = Some((Trick::Ruffle, 0.0)); self.stare = 0.8; for b in &mut self.bits { b.life = b.life.min(b.age + 0.25); } }
             self.still = 0.0; self.next_fidget = 2.5 + self.t.fract() * 2.0;
         } else { self.still += dt; }
 
@@ -208,7 +208,7 @@ impl Owl {
                 p[LFLAP] = 0.12 + s * 0.85; p[RFLAP] = p[LFLAP];
                 let open = if ph.cos() > 0.0 { 0.86 } else { 1.04 }; // fold a little on the upstroke
                 p[LOPEN] = open; p[ROPEN] = open;
-                p[PITCH] = lerp(0.18, 0.85, quick); p[SQUASH] = -0.05;
+                p[PITCH] = lerp(0.15, 0.62, quick); p[SQUASH] = -0.05;
                 p[TAIL] = -0.1 + 0.25 * quick; p[TFAN] = 0.5; p[TUFT] = -0.9 * quick; p[LID] = 0.12; p[HDROP] = 3.0 * quick;
                 for (ix, sd) in [(LFX, -1.0), (RFX, 1.0)] { p[ix] = sd * 7.5; p[ix + 1] = 12.0; p[ix + 2] = lerp(0.0, -16.0, quick); }
                 p[GRIP] = 0.7;
@@ -326,7 +326,7 @@ impl Owl {
         // --- blinking ---
         self.next_blink -= dt;
         if self.next_blink <= 0.0 { self.blink = 0.13; self.next_blink = if self.rnd() < 0.2 { 0.3 } else { 1.8 + 3.5 * self.rnd() }; }
-        if self.blink > 0.0 { self.blink -= dt; p[LID] = 1.0; }
+        if self.blink > 0.0 { self.blink -= dt; if !matches!(self.trick, Some((Trick::Flap, _))) { p[LID] = 1.0; } }
         if self.stare > 0.0 { self.stare -= dt; p[LID] = 0.0; p[PUPIL] = -0.9; p[TUFT] = 1.0; }
 
         // Keep the head within an owl's reach of the body (about 270 degrees; less while moving).
