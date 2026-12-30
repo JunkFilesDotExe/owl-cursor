@@ -160,7 +160,7 @@ unsafe extern "system" fn host_proc(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LR
         WM_TRAY => if matches!(l as u32, WM_RBUTTONUP | WM_LBUTTONUP | WM_CONTEXTMENU) { a.open_menu(); },
         WM_HELLO => { a.paused = false; a.owl.play(owl::Trick::Hoot); }
         WM_ENDSESSION => if w != 0 { arrow::restore_if_hidden(); },
-        WM_CLOSE => PostQuitMessage(0),
+        WM_CLOSE => { EndMenu(); PostQuitMessage(0); } // an open menu would hold on to the program
         m if m == a.taskbar_created => a.tray(NIM_ADD, None), // Explorer restarted
         _ => return DefWindowProcW(h, m, w, l),
     }

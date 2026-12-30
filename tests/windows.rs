@@ -133,8 +133,11 @@ fn whole_program() {
     // The tray menu, in both languages. The trick list is opened with the keyboard.
     let key = |vk| { for up in [0, KEYEVENTF_KEYUP] { let i = INPUT { r#type: INPUT_KEYBOARD, Anonymous: INPUT_0 { ki: KEYBDINPUT { wVk: vk, wScan: 0, dwFlags: up, time: 0, dwExtraInfo: 0 } } }; unsafe { SendInput(1, &i, size_of::<INPUT>() as i32); } nap(60); } };
     let open_menu = |name: &str| {
-        go(300, 200); nap(300); unsafe { PostMessageW(find("OwlCursorHost"), WM_APP + 1, 0, WM_RBUTTONUP as LPARAM); }
+        go(300, 200); nap(300); let host = find("OwlCursorHost"); let mut pid = 0;
+        unsafe { GetWindowThreadProcessId(host, &mut pid); AllowSetForegroundWindow(pid); PostMessageW(host, WM_APP + 1, 0, WM_RBUTTONUP as LPARAM); }
         wait_for("the tray menu", 3000, || !find("#32768").is_null()); for _ in 0..4 { key(VK_DOWN); } key(VK_RIGHT); nap(400); shoot(&shots, name); for _ in 0..3 { key(VK_ESCAPE); } nap(200);
+        // Windows may keep the keyboard away from a menu that no real click opened.
+        if !find("#32768").is_null() { unsafe { PostMessageW(find("OwlCursorHost"), WM_CANCELMODE, 0, 0); } }
     };
     open_menu("3-menu-en");
     quit(&mut owl); go(420, 300); owl = start(&appdata, "greeted=no\nyarn=yes\nlanguage=ru\n"); nap(1200); shoot(&shots, "3-hello-ru"); open_menu("3-menu-ru");
