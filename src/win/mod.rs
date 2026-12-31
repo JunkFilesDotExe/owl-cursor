@@ -1,6 +1,7 @@
 //! The Windows side: reads the pointer, moves a see-through window around, and owns the tray icon.
 mod arrow;
 mod card;
+mod holiday;
 mod lang;
 mod layer;
 mod scout;
@@ -26,9 +27,12 @@ const WM_TRAY: u32 = WM_APP + 1;
 const WM_HELLO: u32 = WM_APP + 2; // a second copy was started: open the settings
 const HOST_CLASS: &str = "OwlCursorHost";
 const ROOMY: f32 = 1.0e6;
+/// To try the holidays at any time: what the menu calls them, and what the clock says then.
+#[cfg(feature = "pretend-holidays")]
+const SCENES: [(&str, &str); 4] = [("Play midnight", "2026-12-31 23:59:48"), ("Play coming back later", "2027-01-01 11:00:00"), ("Winter hat (December 15 to 30)", "2026-12-20 12:00:00"), ("After the holidays", "2027-01-20 12:00:00")];
 
 mod id {
-    pub const PAUSE: usize = 1; pub const YARN: usize = 2; pub const HIDE_ARROW: usize = 3; pub const AUTOSTART: usize = 4; pub const QUIT: usize = 5; pub const FAST: usize = 6; pub const SETTINGS: usize = 7; pub const CARD: usize = 8; pub const SMOOTH: usize = 9;
+    pub const PAUSE: usize = 1; pub const YARN: usize = 2; pub const HIDE_ARROW: usize = 3; pub const AUTOSTART: usize = 4; pub const QUIT: usize = 5; pub const FAST: usize = 6; pub const SETTINGS: usize = 7; pub const CARD: usize = 8; pub const SMOOTH: usize = 9; pub const HOLIDAYS: usize = 11; #[cfg(feature = "pretend-holidays")] pub const SCENE: usize = 500;
     pub const THEME: usize = 100; pub const SIZE: usize = 200; pub const TRICK: usize = 300; pub const LANG: usize = 400;
 }
 
@@ -51,6 +55,7 @@ struct App {
     away: bool, taskbar_created: u32, in_tick: bool, last_pointer: (f32, f32),
     /// The frame that is on the screen: who drew it, when, and what it shows.
     drawn: Option<(bool, Instant, Look)>,
+    holiday: holiday::Holiday,
 }
 
 // Window procedures have no other way to reach the state. Everything runs on one thread.
@@ -95,7 +100,7 @@ pub fn main() {
             heard: Default::default(), held: [false; 3], last_raw_click: now,
             cursors: [(cur(IDC_ARROW), CursorKind::Arrow), (cur(IDC_HAND), CursorKind::Hand), (cur(IDC_IBEAM), CursorKind::Text), (cur(IDC_WAIT), CursorKind::Busy), (cur(IDC_APPSTARTING), CursorKind::Busy)],
             cursor_gone: None, dpi: 0.0, menu: false, last: now, next_look: now, last_input: 0, maybe_key: false, last_key: now, card: card::Card::new(), meter: card::Meter::new(), hidden_since: None, panel: None, keys_taken: [false; 2], away: false,
-            taskbar_created: RegisterWindowMessageW(wide("TaskbarCreated").as_ptr()), in_tick: false, last_pointer: (0., 0.), drawn: None,
+            taskbar_created: RegisterWindowMessageW(wide("TaskbarCreated").as_ptr()), in_tick: false, last_pointer: (0., 0.), drawn: None, holiday: holiday::Holiday::new(),
         });
         APP = &mut *boxed;
         let a = &mut *APP;
@@ -229,7 +234,7 @@ impl App {
         if visible { self.cursor_gone = None; } else if self.cursor_gone.is_none() { self.cursor_gone = Some(now); }
         let away = !seen || scout::FULL_SCREEN.load(Relaxed) || self.cursor_gone.is_some_and(|t| now - t > Duration::from_millis(900));
         if self.paused || away {
-            self.away = away; self.drawn = None;
+            self.away = away; self.drawn = None; self.owl.stop_party();
             self.layer.hide(); self.card.hide(); if let Some(y) = &mut self.yarn { y.layer.hide(); }
             scout::HIDE_ARROW.store(false, Relaxed); self.heard = Default::default();
             // Out of sight for a while: give the graphics card back.
@@ -289,16 +294,17 @@ impl App {
         let input = Input {
             x: px, y: py, unit: k, left: self.held[0], right: self.held[1], middle: self.held[2], clicks: heard.clicks, wheel: heard.wheel,
             cursor: kind, menu: self.menu, glued: hidden, room_top, room_right, room_left,
-            keys, caret: scout::caret(), hour: scout::MINUTES.load(Relaxed) as f32 / 60.0,
+            keys, caret: scout::caret(), hour: scout::MINUTES.load(Relaxed) as f32 / 60.0, second: (self.holiday.now().second % 60.0) as f32,
         };
         let dt = dt.as_secs_f32();
+        self.celebrate();
         self.owl.update(dt, &input);
         self.move_yarn(dt, k, (px, py));
         self.last_pointer = (px, py);
 
         // --- paint. ---
-        let (l, t) = ((REACH.0 * k).ceil(), (REACH.1 * k).ceil());
-        let (w, h) = ((l * 2.0) as u32, (t + REACH.2 * k).ceil() as u32);
+        let reach = self.owl.reach(); let (l, t) = ((reach.0 * k).ceil(), (reach.1 * k).ceil());
+        let (w, h) = ((l * 2.0) as u32, (t + reach.2 * k).ceil() as u32);
         let (wx, wy) = ((self.owl.x - l).floor(), (self.owl.y - t).floor());
         let (ox, oy) = (self.owl.x - wx, self.owl.y - wy); // keeps sub-pixel motion smooth
         let size = self.owl.rig.x[BODY_SIZE]; let ks = k * size;
@@ -397,6 +403,7 @@ impl App {
         for (i, t) in w.sizes.iter().enumerate() { add(sizes, (SIZES[i].1 - self.set.scale).abs() < 0.01, id::SIZE + i, t); }
         for (i, t) in TRICKS.iter().enumerate() { add(tricks, false, id::TRICK + i, l.trick(t.1, t.0)); }
         for (i, t) in [w.automatic, "English", "Русский"].iter().enumerate() { add(langs, i == self.set.lang, id::LANG + i, t); }
+        #[cfg(feature = "pretend-holidays")] { for (i, s) in SCENES.iter().enumerate() { add(m, false, id::SCENE + i, s.0); } AppendMenuW(m, MF_SEPARATOR, 0, null()); }
         add(m, self.paused, id::PAUSE, w.pause);
         AppendMenuW(m, MF_SEPARATOR, 0, null());
         sub(m, colours, w.colour); sub(m, sizes, w.size); sub(m, tricks, w.trick);
@@ -425,6 +432,9 @@ impl App {
             id::HIDE_ARROW => self.set.hide_arrow = !self.set.hide_arrow,
             id::AUTOSTART => settings::set_autostart(!settings::autostart()),
             id::FAST => self.set.fast = !self.set.fast, id::SMOOTH => self.set.smooth = !self.set.smooth,
+            id::HOLIDAYS => self.set.holidays = !self.set.holidays,
+            #[cfg(feature = "pretend-holidays")]
+            s if (id::SCENE..id::SCENE + SCENES.len()).contains(&s) => { self.owl.stop_party(); self.set.celebrated = 0; self.holiday.set_clock(SCENES[s - id::SCENE].1); return; }
             id::CARD => { self.set.card = !self.set.card; self.card.stop(); }
             id::SETTINGS => { self.open_panel(); return; }
             id::QUIT => PostQuitMessage(0),
