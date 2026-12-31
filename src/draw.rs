@@ -95,6 +95,18 @@ fn hull(mut p: Vec<P2>) -> Vec<P2> {
     }
     h
 }
+/// A convex outline moved out by `grow` all round. Far cheaper than stretching the skin again.
+fn wider(p: &[P2], grow: f32) -> Vec<P2> {
+    let n = p.len(); let mut out = Vec::with_capacity(n * 2);
+    // Which way the edge after a corner faces. Edges too short to tell are left out.
+    let mut edges: Vec<(usize, f32)> = (0..n).filter_map(|i| { let (a, b) = (p[i], p[(i + 1) % n]); let d = (b.0 - a.0, b.1 - a.1); (d.0.hypot(d.1) > 1e-3).then(|| (i, (-d.0).atan2(d.1))) }).collect();
+    if edges.is_empty() { return p.to_vec(); } let last = *edges.last().unwrap(); edges.insert(0, last);
+    for w in edges.windows(2) {
+        let ((_, from), (i, to)) = (w[0], w[1]); let turn = (to - from).rem_euclid(std::f32::consts::TAU); let steps = (turn / 0.35).ceil().clamp(1.0, 18.0);
+        for s in 0..=steps as i32 { let a = from + turn * s as f32 / steps; let (s, c) = a.sin_cos(); out.push((p[i].0 + c * grow, p[i].1 + s * grow)); }
+    }
+    out
+}
 /// Skin stretched over a few balls (camera-space centre, radius).
 fn skin(balls: &[(V3, f32)], grow: f32) -> Vec<P2> {
     static ROUND: std::sync::LazyLock<[P2; 18]> = std::sync::LazyLock::new(|| std::array::from_fn(|i| (i as f32 / 18.0 * std::f32::consts::TAU).sin_cos()));
@@ -112,7 +124,8 @@ fn ellipse(a: f32, b: f32) -> Vec<P2> {
 }
 
 #[derive(Clone)]
-enum Solid { Egg(Ellipsoid), Skin(Vec<(V3, f32)>), /** Like a skin, but over any number of balls. */ Hull(Vec<(V3, f32)>) }
+enum Solid { Egg(Ellipsoid), Skin(Vec<(V3, f32)>), /** The outline of a skin over any number of balls, worked out once: see `Solid::hull`. */ Hull(Vec<P2>) }
+impl Solid { fn hull(balls: &[(V3, f32)]) -> Solid { Solid::Hull(skin(balls, 0.0)) } }
 enum Mark { Fill(Vec<P2>, u32), Line(Vec<P2>, f32, u32) }
 struct Part { z: f32, solids: Vec<(Solid, u32)>, marks: Vec<Mark>, rim: Option<u32>, over: Option<Over> }
 /// Where a part may be painted over the body.
@@ -308,7 +321,7 @@ impl Pen<'_> {
         for (o, (c, r)) in buf.iter_mut().zip(b) { *o = (self.at((c.x, c.y)), (r + grow) * self.k); }
         if let To::List(l) = &mut self.to { l.balls(&buf[..b.len().min(3)]); }
     }
-    fn solid(&mut self, s: &Solid, grow: f32) { match s { Solid::Egg(e) => self.add(&e.outline(grow)), Solid::Skin(b) => self.balls(b, grow), Solid::Hull(b) => self.add(&skin(b, grow)) } }
+    fn solid(&mut self, s: &Solid, grow: f32) { match s { Solid::Egg(e) => self.add(&e.outline(grow)), Solid::Skin(b) => self.balls(b, grow), Solid::Hull(p) => if grow == 0.0 { self.add(p) } else { self.add(&wider(p, grow)) } } }
     fn paint(&mut self, rgb: u32, alpha: f32, may: &May) {
         let alpha = alpha * self.alpha;
         match &mut self.to {
