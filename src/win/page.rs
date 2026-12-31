@@ -125,14 +125,20 @@ mod web {
     fn dark() -> bool { let (mut v, mut n) = (1u32, 4u32); unsafe { RegGetValueW(HKEY_CURRENT_USER, wide(r"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize").as_ptr(), wide("AppsUseLightTheme").as_ptr(), RRF_RT_REG_DWORD, null_mut(), (&raw mut v).cast(), &mut n); } v == 0 }
     unsafe fn dress(h: HWND) { let on = dark() as i32; DwmSetWindowAttribute(h, DWMWA_USE_IMMERSIVE_DARK_MODE as u32, (&raw const on).cast(), 4); }
 
+    /// Windows lets a program take the front only if somebody has just clicked something of it, and after an update nobody
+    /// has. Being the topmost window for a moment puts it above the others all the same, without taking the keyboard.
+    unsafe fn to_the_front(h: HWND) {
+        if SetForegroundWindow(h) != 0 && GetForegroundWindow() == h { return; }
+        for z in [HWND_TOPMOST, HWND_NOTOPMOST] { SetWindowPos(h, z, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE); }
+    }
     unsafe extern "system" fn proc(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LRESULT {
         match m {
             WM_TOLD => for t in std::mem::take(&mut *TOLD.lock().unwrap_or_else(|e| e.into_inner())) {
-                if t == "front" { if IsIconic(h) != 0 { ShowWindow(h, SW_RESTORE); } SetForegroundWindow(h); }
+                if t == "front" { if IsIconic(h) != 0 { ShowWindow(h, SW_RESTORE); } to_the_front(h); }
                 else if let Some(v) = VIEW.as_ref() { let _ = v.evaluate_script(&format!("window.owl({t})")); }
             },
             // Only now, so that nobody sees it empty.
-            WM_READY | WM_TIMER => if KillTimer(h, 1) != 0 || IsWindowVisible(h) == 0 { ShowWindow(h, SW_SHOW); SetForegroundWindow(h); if let Some(v) = VIEW.as_ref() { let _ = v.focus(); } },
+            WM_READY | WM_TIMER => if KillTimer(h, 1) != 0 || IsWindowVisible(h) == 0 { ShowWindow(h, SW_SHOW); to_the_front(h); if let Some(v) = VIEW.as_ref() { let _ = v.focus(); } },
             // Minimised: nothing to draw for. wry keeps the page at its size.
             WM_SIZE => { if let Some(v) = VIEW.as_ref() { let _ = v.evaluate_script(if w == SIZE_MINIMIZED as usize { "window.rest(true)" } else { "window.rest(false)" }); } return DefWindowProcW(h, m, w, l); }
             WM_SETTINGCHANGE => dress(h),
