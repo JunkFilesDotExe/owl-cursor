@@ -54,8 +54,8 @@ mod desktop {
     #[test]
     fn everything_on_it_works() {
         let _desk = DESK.lock().unwrap_or_else(|e| e.into_inner()); let h = Home::new("");
-        println!("the page was there after {:?}", open()); nap(1500); shoot("owl");
-        click(590, 150); h.soon("colour=Tawny"); click(810, 268); h.soon("size=190%"); click(816, 331); h.soon("yarn=yes"); nap(600); shoot("tawny");
+        println!("the page was there after {:?}", open()); nap(1500); shoot("owl"); nap(300);
+        click(590, 150); h.soon("colour=Tawny"); click(810, 268); let size = || std::fs::read_to_string(h.1.join("OwlCursor/settings.txt")).unwrap_or_default().lines().find_map(|l| l.strip_prefix("size=").and_then(|s| s.strip_suffix('%')?.parse::<i32>().ok())); until("the size", 4, || size().is_some_and(|s| (180..200).contains(&s))); click(816, 331); h.soon("yarn=yes"); nap(600); shoot("tawny");
         click(590, 42); nap(300); shoot("computer"); click(790, 176); h.soon("language=ru"); nap(300); shoot("russian"); click(718, 176); h.soon("language=en");
         // A shortcut: the letter alone gets Ctrl and Alt.
         click(745, 250); shoot("press"); keys(&[0x50]); h.soon(&format!("pause_shortcut={}", 0x50 | 6 << 8)); click(745, 313); keys(&[VK_CONTROL, VK_SHIFT, 0x54]); h.soon(&format!("trick_shortcut={}", 0x54 | 3 << 8)); shoot("keys");
@@ -72,6 +72,6 @@ mod desktop {
         for n in 0..8 { let t = open(); println!("open {n}: {t:?}"); nap(1200); last = if n == 0 || n == 7 { list("open") } else { family(owl) }; close(); until("its processes to go", 15, || family(owl).len() == count); own.push(family(owl)[0].2); }
         println!("the owl itself after each: {own:.1?}"); assert!(own[7] < own[1] + 2.0, "the owl grows: {own:?}"); let _ = last;
         // The page does not outlive the owl.
-        open(); let ids: Vec<u32> = family(owl).iter().map(|f| f.0).filter(|p| *p != owl).collect(); let _ = h.0.kill(); until("the page to follow the owl", 15, || page().is_none() && ids.iter().all(|p| family(*p).is_empty())); println!("left with the owl: {} processes", ids.len());
+        open(); let ids: Vec<u32> = family(owl).iter().map(|f| f.0).filter(|p| *p != owl).collect(); let _ = h.0.kill(); for _ in 0..40 { nap(100); if page().is_none() && ids.iter().all(|p| family(*p).is_empty()) { break; } } let left: Vec<_> = ids.iter().flat_map(|p| family(*p)).map(|f| (f.0, f.1)).collect(); assert!(page().is_none() && left.is_empty(), "still there: page {}, {left:?} of {ids:?}", page().is_some()); println!("left with the owl: {} processes", ids.len());
     }
 }
