@@ -48,7 +48,7 @@ impl Home {
     fn new(name: &str, settings: &str) -> Home {
         unsafe { SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2); }
         let dir = std::env::temp_dir().join(format!("owl {name} {}", std::process::id())); let _ = fs::remove_dir_all(&dir); fs::create_dir_all(dir.join("OwlCursor")).unwrap(); let exe = dir.join("my owl.exe"); fs::copy(env!("CARGO_BIN_EXE_owl-cursor"), &exe).unwrap();
-        fs::write(dir.join("OwlCursor/settings.txt"), format!("greeted=yes\r\nplain_settings=yes\r\nlanguage=en\r\n{settings}")).unwrap(); let h = Home { dir, exe, site: Site::new(), pair: KeyPair::generate_unencrypted_keypair(KeyAlgorithm::Ed25519).unwrap(), clock: "2026-07-01 12:00:00" };
+        fs::write(dir.join("OwlCursor/settings.txt"), format!("greeted=yes\r\nplain_settings=yes\r\nsettled=yes\r\nshown_home=yes\r\nlanguage=en\r\n{settings}")).unwrap(); let h = Home { dir, exe, site: Site::new(), pair: KeyPair::generate_unencrypted_keypair(KeyAlgorithm::Ed25519).unwrap(), clock: "2026-07-01 12:00:00" };
         let note = b"owl-cursor 9.8.7\n".to_vec(); h.site.put("latest/download/latest.txt.minisig", h.sign(&note, "the newest version")); h.site.put("latest/download/latest.txt", note); h
     }
     fn sign(&self, data: &[u8], says: &str) -> Vec<u8> { sign(Some(&self.pair.pk), &self.pair.sk, Cursor::new(data), Some(says), None).unwrap().to_string().into_bytes() }

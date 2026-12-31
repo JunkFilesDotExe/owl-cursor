@@ -44,7 +44,7 @@ mod desktop {
     impl Home {
         fn new(more: &str) -> Home {
             unsafe { SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2); } let dir = std::env::temp_dir().join(format!("owl page {}", std::process::id())); std::fs::create_dir_all(dir.join("OwlCursor")).unwrap();
-            std::fs::write(dir.join("OwlCursor/settings.txt"), format!("greeted=yes\nlanguage=en\ncheck_for_updates=no\nholidays=no\n{more}")).unwrap(); let c = Command::new(env!("CARGO_BIN_EXE_owl-cursor")).env("APPDATA", &dir).env("LOCALAPPDATA", &dir).spawn().unwrap(); let h = Home(c, dir); until("the owl", 10, || !find("OwlCursorHost").is_null()); nap(1500); h
+            std::fs::write(dir.join("OwlCursor/settings.txt"), format!("greeted=yes\nlanguage=en\ncheck_for_updates=no\nholidays=no\nsettled=yes\nshown_home=yes\n{more}")).unwrap(); let c = Command::new(env!("CARGO_BIN_EXE_owl-cursor")).env("APPDATA", &dir).env("LOCALAPPDATA", &dir).spawn().unwrap(); let h = Home(c, dir); until("the owl", 10, || !find("OwlCursorHost").is_null()); nap(1500); h
         }
         fn has(&self, line: &str) -> bool { std::fs::read_to_string(self.1.join("OwlCursor/settings.txt")).unwrap_or_default().lines().any(|l| l == line) }
         fn soon(&self, line: &str) { until(line, 4, || self.has(line)); }
