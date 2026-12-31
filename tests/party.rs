@@ -45,6 +45,7 @@ fn a_toddler_at_the_party() {
         i.clicks = [(rnd() < 0.02) as u8, (rnd() < 0.02) as u8, (rnd() < 0.01) as u8]; i.wheel = if rnd() < 0.02 { rnd() * 4.0 - 2.0 } else { 0.0 }; if rnd() < 0.03 { i.left = !i.left; } if rnd() < 0.02 { i.menu = !i.menu; } if rnd() < 0.005 { i.glued = !i.glued; }
         if rnd() < 0.01 { i.cursor = [CursorKind::Arrow, CursorKind::Hand, CursorKind::Text, CursorKind::Busy][(rnd() * 4.0) as usize]; } if rnd() < 0.01 { o.play(TRICKS[(rnd() * TRICKS.len() as f32) as usize].1); }
         i.room_top = i.y; i.room_left = i.x; i.room_right = 3000.0 - i.x; i.second = n as f32 * DT % 60.0;
+        o.snows = n / 700 % 2 == 0; if rnd() < 0.002 { o.tangle(); }
         o.hat = [Hat::Winter, Hat::Party, Hat::None][n / 1500 % 3];
         if o.act().is_none() && rnd() < 0.004 { match (rnd() * 3.0) as u32 { 0 => o.midnight(2027), 1 => o.sleep_it_off(2027, rnd() < 0.5), _ => o.count(10) } } else if o.act() == Some(Act::Count) && rnd() < 0.005 { o.midnight(2027); } else if rnd() < 0.0003 { o.stop_party(); }
         o.update(if n % 50 == 0 { 0.05 } else { DT }, &i); assert!(o.rig.x.iter().all(|v| v.is_finite() && v.abs() < 200.0), "{:?}", o.rig.x); most = most.max(o.bits.len()); if let Some(a) = o.act() { acts[a as usize] += 1; }
@@ -55,4 +56,21 @@ fn a_toddler_at_the_party() {
         }
     }
     println!("at most {most} pieces, frames in each act {acts:?}"); assert!(acts.iter().all(|n| *n > 0)); assert_eq!(worst, [0; 4], "left/right/top/bottom edge touched"); assert!(most < 900);
+}
+
+#[test]
+fn snow_settles_until_it_moves() {
+    let mut o = Owl::new(3); o.snows = true; let i = at(500., 500.); for _ in 0..60 * 25 { o.update(DT, &i); } let some = o.pose()[SNOW]; assert!(some > 0.3 && o.bits.iter().any(|b| matches!(b.kind, Bit::Flake)), "{some}");
+    for _ in 0..60 * 60 { o.update(DT, &i); } assert!(o.pose()[SNOW] == 1.0 && o.asleep());
+    // Shaken: all of it flies off at once.
+    for n in 0..60 { o.update(DT, &at(500. + if n / 5 % 2 == 0 { 150. } else { -150. }, 500.)); } assert!(o.pose()[SNOW] < 0.05); for _ in 0..120 { o.update(DT, &i); } assert!(o.bits.iter().all(|b| !matches!(b.kind, Bit::Clump)));
+    // And none falls outside the holidays, over a menu, or during the party.
+    let mut o = Owl::new(3); for _ in 0..60 * 30 { o.update(DT, &i); } assert_eq!(o.pose()[SNOW], 0.0);
+}
+#[test]
+fn it_gets_out_of_the_lights() {
+    let mut o = Owl::new(3); let i = at(500., 500.); for _ in 0..60 { o.update(DT, &i); } assert!(o.tangle() && !o.tangle()); let (mut n, mut most) = (0, 0.0f32);
+    while o.is_tangled() { o.update(DT, &i); most = most.max(o.pose()[TANGLE]); n += 1; assert!(n < 600); } assert!(most > 0.97 && o.just_freed() && !o.just_freed()); for _ in 0..180 { o.update(DT, &i); } assert!(o.pose()[TANGLE].abs() < 0.01);
+    // Midnight does not wait for that.
+    assert!(o.tangle()); for _ in 0..30 { o.update(DT, &i); } o.midnight(2027); o.update(DT, &i); assert!(!o.is_tangled() && !o.tangle());
 }
