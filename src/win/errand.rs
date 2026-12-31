@@ -19,6 +19,13 @@ impl App {
     /// With the pointer on the sign, the owl waits on top of it instead of standing on the words.
     fn perching(&self) -> bool { self.news.as_ref().is_some_and(|n| n.sign.as_ref().is_some_and(|s| s.hot)) }
     pub fn hide_sign(&mut self) { if let Some(s) = self.sign() { s.hide(); } }
+    /// A full-screen program or a pause came in between: start that part of the errand again afterwards.
+    pub fn interrupt_errand(&mut self) {
+        self.hide_sign(); let Some(n) = &mut self.news else { return }; n.near = None;
+        match n.stage { Stage::Going(_) | Stage::Planting(_) | Stage::Waiting(_) => { n.sign = None; n.stage = Stage::Waiting(Instant::now()); } Stage::Fetching(_) | Stage::Lifting(_) => n.stage = Stage::Standing(3.0), _ => {} }
+    }
+    /// The screens were rearranged: the sign may stand in the wrong place now.
+    pub fn replant(&mut self) { if let Some(n) = &mut self.news { if n.sign.is_some() && n.stage != Stage::Working { n.sign = None; n.near = None; n.stage = Stage::Waiting(Instant::now()); } } }
 
     /// What the updater's thread has to say.
     pub unsafe fn hear_news(&mut self) {

@@ -187,6 +187,7 @@ unsafe extern "system" fn host_proc(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LR
         WM_TRAY => if matches!(l as u32, WM_RBUTTONUP | WM_LBUTTONUP | WM_CONTEXTMENU) { a.open_menu(); },
         WM_HELLO => { a.paused = false; a.owl.play(owl::Trick::Hoot); a.open_panel(); }
         updater::WM_NEWS => a.hear_news(),
+        WM_DISPLAYCHANGE => a.replant(),
         WM_HOTKEY => a.key_pressed(w),
         WM_ENDSESSION => if w != 0 { arrow::restore_if_hidden(); },
         WM_CLOSE => { EndMenu(); PostQuitMessage(0); } // an open menu would hold on to the program
@@ -242,7 +243,7 @@ impl App {
         let away = !seen || scout::FULL_SCREEN.load(Relaxed) || self.cursor_gone.is_some_and(|t| now - t > Duration::from_millis(900));
         if self.paused || away {
             self.away = away; self.drawn = None;
-            self.layer.hide(); self.card.hide(); self.hide_sign(); if let Some(y) = &mut self.yarn { y.layer.hide(); }
+            self.layer.hide(); self.card.hide(); self.interrupt_errand(); if let Some(y) = &mut self.yarn { y.layer.hide(); }
             scout::HIDE_ARROW.store(false, Relaxed); self.heard = Default::default();
             // Out of sight for a while: give the graphics card back.
             if now - *self.hidden_since.get_or_insert(now) > Duration::from_secs(10) && self.card.window().is_some() { self.card.stop(); }
