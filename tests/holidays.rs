@@ -33,7 +33,7 @@ fn both_scenes() {
     let _desk = DESK.lock().unwrap_or_else(|e| e.into_inner());
     for (who, card) in [("processor", ""), ("card", "software")] {
         let run = start("2026-12-20 12:00:00", card, ""); let (plain, _) = watch(&format!("{who}-winter"), 2, 1500); drop(run);
-        let run = start("2026-12-31 23:59:57", card, ""); let (most, after) = watch(&format!("{who}-midnight"), 16, 1000); println!("{who}: the window is {plain} wide, {most} at midnight, {after} afterwards"); assert!(most > plain * 3 / 2 && after == plain); drop(run);
+        let run = start("2026-12-31 23:59:57", card, ""); let (most, after) = watch(&format!("{who}-midnight"), 14, 1000); println!("{who}: the window is {plain} wide, {most} at midnight, {after} afterwards"); assert!(most > plain * 3 / 2 && after == plain); drop(run);
         let run = start("2027-01-03 10:00:00", card, ""); let (most, after) = watch(&format!("{who}-back"), 18, 1000); assert!(most > plain * 3 / 2 && after == plain, "{plain} {most} {after}"); drop(run);
     }
 }
@@ -47,5 +47,5 @@ fn not_now() {
         let f = CreateWindowExW(0, name.as_ptr(), name.as_ptr(), WS_POPUP | WS_VISIBLE, 0, 0, w, h, null_mut(), null_mut(), null_mut(), null()); SetForegroundWindow(f); let t = Instant::now(); let mut m = std::mem::zeroed(); while t.elapsed().as_secs() < 16 { while PeekMessageW(&mut m, null_mut(), 0, 0, PM_REMOVE) != 0 { TranslateMessage(&m); DispatchMessageW(&m); } nap(10); } DestroyWindow(f);
     });
     nap(1500); let mut state = 0; unsafe { windows_sys::Win32::UI::Shell::SHQueryUserNotificationState(&mut state); } println!("with a full-screen window, Windows says {state}");
-    let run = start("2026-12-31 23:59:54", "", ""); let (most, _) = watch("film", 11, 3000); film.join().unwrap(); if state == 2 { assert_eq!(most, plain, "it celebrated over a film"); let (most, last) = watch("after-the-film", 20, 2000); assert!(most > plain * 3 / 2 && last == plain, "{plain} {most} {last}"); } drop(run);
+    let run = start("2026-12-31 23:59:54", "", ""); let (most, _) = watch("film", 11, 3000); film.join().unwrap(); assert_eq!(most, plain, "it celebrated over a film"); let (most, last) = watch("after-the-film", 20, 2000); assert!(most > plain * 3 / 2 && last == plain, "{plain} {most} {last}"); drop(run);
 }
