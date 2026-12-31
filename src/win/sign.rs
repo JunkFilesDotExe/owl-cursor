@@ -15,7 +15,8 @@ const TALL: f32 = 28.0; const AIR: f32 = 8.0; const STICK: f32 = 14.0;
 pub struct Whereabouts { pub icon: Option<RECT>, pub hides: bool }
 pub unsafe fn look(host: HWND) -> Whereabouts {
     let id = NOTIFYICONIDENTIFIER { cbSize: size_of::<NOTIFYICONIDENTIFIER>() as u32, hWnd: host, uID: 1, guidItem: std::mem::zeroed() };
-    let mut r = std::mem::zeroed::<RECT>(); let ok = Shell_NotifyIconGetRect(&id, &mut r) == S_OK && r.right > r.left && r.bottom > r.top;
+    // For an icon behind the arrow, Windows 11 gives the arrow's place and S_OK, and Windows 10 the same place and S_FALSE.
+    let mut r = std::mem::zeroed::<RECT>(); let ok = Shell_NotifyIconGetRect(&id, &mut r) >= 0 && r.right > r.left && r.bottom > r.top;
     let mut bar = APPBARDATA { cbSize: size_of::<APPBARDATA>() as u32, ..std::mem::zeroed() };
     Whereabouts { icon: ok.then_some(r), hides: SHAppBarMessage(ABM_GETSTATE, &mut bar) as u32 & ABS_AUTOHIDE != 0 }
 }
