@@ -23,7 +23,7 @@ It also has moods:
 
 ## Use it
 
-Run `owl-cursor.exe`. There is nothing to install. The file is unsigned, so Windows SmartScreen may warn about it.
+Run `owl-cursor.exe`. There is nothing to install. A newer version takes the place of an older one that is running. The file is unsigned, so Windows SmartScreen may warn about it.
 
 Right-click the owl's icon near the clock for:
 
