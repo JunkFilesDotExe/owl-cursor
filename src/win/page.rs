@@ -39,6 +39,8 @@ impl App {
             if self.page.as_ref().is_none_or(|p| p.pid != pid) { continue; }
             match s {
                 Said::Line(l) if l == "no web view" => { self.page = None; KillTimer(self.host, 2); self.no_page = true; self.set.settled = true; self.open_panel(); }
+                // Its end can only be seen once the web view has cleared up behind itself, which takes a while.
+                Said::Line(l) if l == "closed" => self.close_page(),
                 Said::Line(l) => self.page_changed(&l),
                 Said::Gone => self.close_page(),
             }
@@ -134,7 +136,7 @@ mod web {
             WM_SETTINGCHANGE => dress(h),
             WM_SETFOCUS => if let Some(v) = VIEW.as_ref() { let _ = v.focus(); },
             WM_DPICHANGED => { let r = &*(l as *const RECT); SetWindowPos(h, null_mut(), r.left, r.top, r.right - r.left, r.bottom - r.top, SWP_NOZORDER | SWP_NOACTIVATE); }
-            WM_DESTROY => PostQuitMessage(0),
+            WM_DESTROY => { let mut o = std::io::stdout(); let _ = writeln!(o, "closed").and_then(|_| o.flush()); PostQuitMessage(0); }
             _ => return DefWindowProcW(h, m, w, l),
         }
         0
