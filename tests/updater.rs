@@ -87,7 +87,8 @@ fn click_to_update() {
 }
 #[test]
 fn ignored_it_becomes_a_letter() {
-    let _desk = DESK.lock().unwrap_or_else(|e| e.into_inner()); let h = Home::new("letter", ""); let mut owl = h.start(); let _ = sign_planted(&h);
+    let _desk = DESK.lock().unwrap_or_else(|e| e.into_inner()); let h = Home::new("letter", if is_wine() { "" } else { "hide_arrow=yes\r\n" }); // then the arrow has to come back for the flight
+    let mut owl = h.start(); let _ = sign_planted(&h);
     let mut n = 0; wait_for("the sign to be taken away", 30000, || { n += 1; fidget(n); !shown("OwlCursorSign") }); for n in 0..60 { fidget(n); nap(50); } nap(1500); shoot("9-letter");
     assert_eq!(menu_top(), "Update to 9.8.7"); assert!(h.settings().contains("update_shown=9.8.7") && h.settings().contains("update_found=9.8.7"));
     // After a restart the letter is still there, and the sign does not come a second time.
