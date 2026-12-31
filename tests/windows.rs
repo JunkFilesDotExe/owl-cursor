@@ -157,6 +157,7 @@ fn whole_program() {
     let click = |h: HWND, right: i32| { let mut r = RECT { left: 0, top: 0, right: 0, bottom: 0 }; unsafe { GetWindowRect(h, &mut r); } go(if right > 0 { r.right - right } else { r.left + 8 }, (r.top + r.bottom) / 2); nap(120); mouse(MOUSEEVENTF_LEFTDOWN, 0, 0, 0); nap(40); mouse(MOUSEEVENTF_LEFTUP, 0, 0, 0); nap(250); };
     assert!(!panel().is_null() && unsafe { IsWindowVisible(panel()) } != 0, "no settings window"); shoot(&shots, "4-settings-ru");
     click(kid(13), 0); wait_for("high performance to be saved", 2000, || saved("high_performance=yes"));
+    assert!(saved("full_rate_at_rest=no")); click(kid(18), 0); wait_for("full rate at rest to be saved", 2000, || saved("full_rate_at_rest=yes"));
     click(kid(11), 20); wait_for("the size to be saved", 2000, || !saved("size=Medium"));
     let pick = |i: i32, n: usize| unsafe { SendMessageW(kid(i), CB_SETCURSEL, n, 0); PostMessageW(panel(), WM_COMMAND, (i as usize) | (CBN_SELCHANGE as usize) << 16, kid(i) as LPARAM); nap(400); };
     pick(10, 1); wait_for("the colour to be saved", 2000, || saved("colour=Tawny"));
@@ -224,12 +225,13 @@ fn what_it_costs() {
         if card != "" { wait_for("the card to draw", 5000, || shown("OwlCursorCard")); }
         let ready = t.elapsed().as_millis();
         nap(2500); let c = cycles(&owl); nap(3000); let idle = share(c, cycles(&owl));
-        let c = cycles(&owl); let (mut seen, mut last) = (0, (0, 0));
-        for n in 0..200 {
-            let a = n as f32 * 0.09; let p = (500 + (a.cos() * 250.0) as i32, 380 + (a.sin() * 200.0) as i32); go(p.0, p.1); nap(15);
-            let r = layer_at(); if (r.0, r.1) != last { seen += 1; last = (r.0, r.1); }
+        // Count how often it really moves, looking far more often than the screen refreshes.
+        let c = cycles(&owl); let t = std::time::Instant::now(); let (mut n, mut seen, mut last) = (0, 0, (0, 0));
+        while t.elapsed() < Duration::from_secs(3) {
+            if t.elapsed().as_millis() / 8 >= n { n += 1; let a = t.elapsed().as_secs_f32() * 6.0; go(500 + (a.cos() * 250.0) as i32, 380 + (a.sin() * 200.0) as i32); }
+            let r = layer_at(); if (r.0, r.1) != last { seen += 1; last = (r.0, r.1); } std::thread::sleep(Duration::from_micros(500));
         }
-        let busy = share(c, cycles(&owl)); println!("the owl moved in {seen} of 200 looks"); assert!(seen > if card == "" { 120 } else { 20 }, "the owl does not keep up");
+        let busy = share(c, cycles(&owl)); println!("the owl moved {} times a second", seen / 3); assert!(seen / 3 > if card == "" { 30 } else { 4 }, "the owl does not keep up");
         println!("COST, {size}, high performance {fast}, card {card:?}, {hz} Hz screen, ready in {ready} ms: {idle:.1}% of one core standing, {busy:.1}% flying, {:.1} MB memory", mem_mb(&owl));
         quit(&mut owl);
     }
@@ -252,8 +254,16 @@ fn graphics_card_and_back() {
     wait_for("the card to draw", 5000, || shown("OwlCursorCard") && !shown("OwlCursorLayer")); go(700, 420); nap(1200); shoot(&shots, "8-card");
     let r = layer_at(); assert!(((r.0 + r.2) / 2 - 700).abs() <= 4, "the card's window {r:?} is not at the pointer");
     for up in [0, 25, 60] { assert!(!class_of(unsafe { WindowFromPoint(POINT { x: 700, y: 420 - up }) }).starts_with("OwlCursor"), "the card's window catches clicks"); }
+    // The settings window's own owl: drawn by the card too, and by the processor once the card is switched off.
+    let host = find("OwlCursorHost"); unsafe { PostMessageW(host, WM_APP + 2, 0, 0); } wait_for("the settings", 5000, || shown("OwlCursorSettings")); let panel = find("OwlCursorSettings");
+    let owl_there = |name: &str| { nap(900); shoot(&shots, name); let p = tiny_skia::Pixmap::load_png(shots.join(format!("{name}.png"))).unwrap(); let (mut r, mut o) = (unsafe { std::mem::zeroed::<RECT>() }, POINT { x: 0, y: 0 });
+        unsafe { GetClientRect(panel, &mut r); ClientToScreen(panel, &mut o); } let (w, h) = (r.right * 190 / 560, r.bottom);
+        let n = (0..w * h).filter(|i| p.pixel((o.x + i % w) as u32, (o.y + i / w) as u32).is_none_or(|c| (c.red(), c.green(), c.blue()) != (222, 228, 236))).count() as f32 / (w * h) as f32; println!("{name}: the owl covers {:.0}% of its strip", n * 100.0); n };
+    let by_card = owl_there("8-settings-card"); assert!((0.1..0.6).contains(&by_card)); unsafe { SendMessageW(GetDlgItem(panel, 17), BM_CLICK, 0, 0); } wait_for("the processor", 3000, || shown("OwlCursorLayer") && !shown("OwlCursorCard"));
+    let by_processor = owl_there("8-settings-processor"); assert!((by_card - by_processor).abs() < 0.03, "{by_card} {by_processor}");
+    unsafe { SendMessageW(GetDlgItem(panel, 17), BM_CLICK, 0, 0); } wait_for("the card again", 5000, || shown("OwlCursorCard") && !shown("OwlCursorLayer")); unsafe { SendMessageW(panel, WM_CLOSE, 0, 0); }
     let (mut gap, mut both, mut back) = (0, false, false);
-    for _ in 0..12000 { let (c, p) = (shown("OwlCursorCard"), shown("OwlCursorLayer")); if !c && !p { gap += 1; } both |= p; if both && c && !p { back = true; break; } nap(1); }
+    for n in 0..12000 { go(700 + n / 4 % 60, 420); let (c, p) = (shown("OwlCursorCard"), shown("OwlCursorLayer")); if !c && !p { gap += 1; } both |= p; if both && c && !p { back = true; break; } nap(1); }
     println!("the card failed and the processor took over: {both}; looks with no owl at all: {gap}; the card came back: {back}");
     assert!(both && back && gap < 30); assert!(owl.try_wait().unwrap().is_none()); shoot(&shots, "8-card-again"); quit(&mut owl); let _ = std::fs::remove_dir_all(&appdata);
 }

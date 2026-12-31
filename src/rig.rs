@@ -3,7 +3,7 @@
 //! which is why any move can interrupt any other without a jump.
 
 macro_rules! channels {
-    ($($name:ident = $w:expr, $z:expr, $rest:expr;)*) => {
+    ($($name:ident = $w:expr, $z:expr, $rest:expr, $sway:expr;)*) => {
         #[allow(non_camel_case_types, clippy::upper_case_acronyms)]
         #[derive(Clone, Copy)] #[repr(usize)]
         enum Ix { $($name),*, COUNT }
@@ -13,40 +13,42 @@ macro_rules! channels {
         const SPRING: [(f32, f32); N] = [$(($w, $z)),*];
         /// The relaxed standing pose.
         pub const REST: [f32; N] = [$($rest),*];
+        /// How far one unit of a channel can move anything in the picture, in owl units. Rather too much than too little.
+        pub const SWAY: [f32; N] = [$($sway),*];
     };
 }
 channels! {
-    // name  stiffness damping rest
-    YAW    = 11.0, 0.80,  0.0;   // which way the body faces: 0 = viewer, + = screen right
-    PITCH  = 14.0, 0.65,  0.06;  // lean forward
-    ROLL   = 16.0, 0.55,  0.0;   // lean sideways
-    TUMBLE = 10.5, 0.85,  0.0;   // somersault
-    LIFT   = 34.0, 0.65,  0.0;   // body height above standing
-    SQUASH = 24.0, 0.38,  0.0;
-    FLUFF  = 6.0,  0.90,  0.0;
-    HYAW   = 17.0, 0.72,  0.0;   // the head is steered on its own, like a real owl's
-    HPITCH = 18.0, 0.60,  0.0;
-    HROLL  = 13.0, 0.55,  0.0;
-    HDROP  = 18.0, 0.60,  0.0;
-    LOPEN  = 28.0, 0.70,  0.0;   // wings: 0 folded, 1 spread
-    ROPEN  = 28.0, 0.70,  0.0;
-    LFLAP  = 80.0, 0.80,  0.0;   // wing angle, + = up
-    RFLAP  = 80.0, 0.80,  0.0;
-    LFX    = 40.0, 0.80, -9.0;   LFY = 46.0, 0.80, 0.0;  LFZ = 40.0, 0.80, 5.0;
-    RFX    = 40.0, 0.80,  9.0;   RFY = 46.0, 0.80, 0.0;  RFZ = 40.0, 0.80, 5.0;
-    GRIP   = 30.0, 0.80,  0.0;   // toes: 0 flat, 1 curled
-    TAIL   = 13.0, 0.28,  0.0;   // loose
-    TFAN   = 14.0, 0.60,  0.0;
-    TUFT   = 15.0, 0.25,  0.0;   // loose: ear tufts, + = up/perky
-    LID    = 34.0, 0.95,  0.07;  // 0 wide open, 1 shut
-    WINK   = 40.0, 0.95,  0.0;   // extra lid on one eye
-    PUPIL  = 14.0, 0.60,  0.0;   // -1 small, +1 huge
-    GX     = 26.0, 0.90,  0.0;
-    GY     = 26.0, 0.90,  0.0;
-    BEAK   = 26.0, 0.80,  0.0;   // 0 closed, 1 wide open
-    DIZZY  = 9.0,  0.90,  0.0;   // spirals in place of pupils
-    SPIN   = 30.0, 1.00,  0.0;   // which way the spirals point
-    SIZE   = 13.0, 0.75,  1.0;
+    // name  stiffness damping rest sway
+    YAW    = 11.0, 0.80,  0.0, 60.0;   // which way the body faces: 0 = viewer, + = screen right
+    PITCH  = 14.0, 0.65,  0.06, 75.0;  // lean forward
+    ROLL   = 16.0, 0.55,  0.0, 75.0;   // lean sideways
+    TUMBLE = 10.5, 0.85,  0.0, 80.0;   // somersault
+    LIFT   = 34.0, 0.65,  0.0, 1.0;   // body height above standing
+    SQUASH = 24.0, 0.38,  0.0, 45.0;
+    FLUFF  = 6.0,  0.90,  0.0, 6.0;
+    HYAW   = 17.0, 0.72,  0.0, 45.0;   // the head is steered on its own, like a real owl's
+    HPITCH = 18.0, 0.60,  0.0, 45.0;
+    HROLL  = 13.0, 0.55,  0.0, 45.0;
+    HDROP  = 18.0, 0.60,  0.0, 1.0;
+    LOPEN  = 28.0, 0.70,  0.0, 60.0;   // wings: 0 folded, 1 spread
+    ROPEN  = 28.0, 0.70,  0.0, 60.0;
+    LFLAP  = 80.0, 0.80,  0.0, 60.0;   // wing angle, + = up
+    RFLAP  = 80.0, 0.80,  0.0, 60.0;
+    LFX    = 40.0, 0.80, -9.0, 1.5;   LFY = 46.0, 0.80, 0.0, 1.5;  LFZ = 40.0, 0.80, 5.0, 1.5;
+    RFX    = 40.0, 0.80,  9.0, 1.5;   RFY = 46.0, 0.80, 0.0, 1.5;  RFZ = 40.0, 0.80, 5.0, 1.5;
+    GRIP   = 30.0, 0.80,  0.0, 8.0;   // toes: 0 flat, 1 curled
+    TAIL   = 13.0, 0.28,  0.0, 30.0;   // loose
+    TFAN   = 14.0, 0.60,  0.0, 18.0;
+    TUFT   = 15.0, 0.25,  0.0, 18.0;   // loose: ear tufts, + = up/perky
+    LID    = 34.0, 0.95,  0.07, 18.0;  // 0 wide open, 1 shut
+    WINK   = 40.0, 0.95,  0.0, 18.0;   // extra lid on one eye
+    PUPIL  = 14.0, 0.60,  0.0, 6.0;   // -1 small, +1 huge
+    GX     = 26.0, 0.90,  0.0, 9.0;
+    GY     = 26.0, 0.90,  0.0, 9.0;
+    BEAK   = 26.0, 0.80,  0.0, 10.0;   // 0 closed, 1 wide open
+    DIZZY  = 9.0,  0.90,  0.0, 12.0;   // spirals in place of pupils
+    SPIN   = 30.0, 1.00,  0.0, 10.0;   // which way the spirals point
+    SIZE   = 13.0, 0.75,  1.0, 130.0;
 }
 
 pub struct Rig { pub x: [f32; N], pub v: [f32; N] }

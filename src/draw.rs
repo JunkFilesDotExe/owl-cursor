@@ -334,6 +334,20 @@ pub fn list_owl(l: &mut Shapes, (w, h): (u32, u32), (ox, oy, k): (f32, f32, f32)
     if let Some((x, y, px)) = marker { pen.marker(x, y, px); }
 }
 
+/// Everything that decides what a frame looks like.
+#[derive(Clone, PartialEq)]
+pub struct Look { pub pose: [f32; N], pub at: (f32, f32), pub k: f32, pub theme: Theme, pub marker: Option<(f32, f32, f32)>, pub bits: bool }
+impl Look {
+    /// Would nobody be able to tell the two frames apart? Nothing may have moved by more than about a twentieth of a pixel.
+    pub fn same(&self, o: &Look) -> bool {
+        if self.theme != o.theme || self.bits || o.bits || self.marker.is_some() != o.marker.is_some() { return false; }
+        let mut moved = (self.at.0 - o.at.0).abs().max((self.at.1 - o.at.1).abs()) + (self.k - o.k).abs() * 150.0;
+        if let (Some(a), Some(b)) = (self.marker, o.marker) { moved += ((a.0 - b.0).abs() + (a.1 - b.1).abs()) * self.k + (a.2 - b.2).abs() * 5.0; }
+        for i in 0..N { moved += (self.pose[i] - o.pose[i]).abs() * SWAY[i] * self.k; }
+        moved < 0.05
+    }
+}
+
 /// Where a foot is drawn, in owl units from the click point, y up (while the owl is not somersaulting).
 pub fn foot_on_screen(x: &[f32; N], right: bool) -> (f32, f32) {
     let ix = if right { RFX } else { LFX };
@@ -589,8 +603,7 @@ fn draw(room: &mut Room, cv: &mut Pen, x: &[f32; N], theme: Theme, bits: &[Parti
             if let To::List(l) = &mut cv.to {
                 let hide = o.hide((cv.ox, cv.oy, cv.k), part, what); let (l0, r0, t0, b0) = extent(&part.solids, (cv.ox, cv.oy, cv.k), (cv.w, cv.h));
                 // Is any of the visible body behind the part at all? A coarse look is enough.
-                let step = (cv.k * 1.5).max(2.0) as usize; let seen = |x: usize, y: usize| { let (e, f) = hide.at_pixel(x as f32 + 0.5, y as f32 + 0.5); f > 0.0 && e < 0.0 };
-                if !(t0..b0).step_by(step).any(|y| (l0..r0).step_by(step).any(|x| seen(x, y))) { continue; }
+                let step = (cv.k * 1.5).max(2.0) as usize; if !hide.any_shown((l0, r0), (t0, b0), step) { continue; }
                 l.hides.push(hide); let n = l.hides.len() - 1; (inside, edge) = (May::Inside(&[], n), May::Seam(&[], n));
             } else {
                 let at = if let Over::Beak = o { face.of(&head, cv, Some(part.extent(cv))); &*face } else { &*relief };

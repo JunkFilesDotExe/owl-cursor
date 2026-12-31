@@ -49,6 +49,33 @@ impl Hide {
         };
         (near2.max(0.0).sqrt() - 1.0, f)
     }
+    /// Does the part cover any of the round thing in this box? Looks at every `step`th pixel. The rules are those of
+    /// `at_pixel`, worked out for eight pixels at once, because this is most of the work of listing an owl.
+    pub fn any_shown(&self, (l, r): (usize, usize), (t, b): (usize, usize), step: usize) -> bool {
+        if self.rule[0] == BEAK { return (t..b).step_by(step).any(|y| (l..r).step_by(step).any(|x| { let (e, f) = self.at_pixel(x as f32 + 0.5, y as f32 + 0.5); f > 0.0 && e < 0.0 })); }
+        const EIGHT: usize = 8; type Row = [f32; EIGHT];
+        let foot = self.rule[0] == FOOT; let (v, aa) = (self.along, self.along[3]);
+        // A foot is one test, and a wing is two that are blended where they meet: in both cases a distance along a direction.
+        let (p, q) = if foot { let w = self.toward; ([-w[0], -w[1], -w[2], w[3] - self.rule[1]], [0.0, 0.0, 0.0, -1.0e6]) } else { (self.a, self.b) };
+        let on = |d: [f32; 4]| d[0] * v[0] + d[1] * v[1] + d[2] * v[2]; let (vp, vq) = (on(p), on(q));
+        for y in (t..b).step_by(step) {
+            let from: [f32; 3] = std::array::from_fn(|i| self.at[i] + self.down[i] * (y as f32 + 0.5));
+            for first in (l..r).step_by(step * EIGHT) {
+                let mut hit = false; let end = r as f32;
+                let x: Row = std::array::from_fn(|i| (first + i * step) as f32 + 0.5);
+                let c: [Row; 3] = std::array::from_fn(|n| std::array::from_fn(|i| from[n] + self.right[n] * x[i]));
+                for i in 0..EIGHT {
+                    let (bx, by, bz) = (c[0][i], c[1][i], c[2][i]); let ab = bx * v[0] + by * v[1] + bz * v[2];
+                    let near2 = bx * bx + by * by + bz * bz - ab * ab / aa; let s = -ab / aa + ((1.0 - near2).max(0.0) / aa).sqrt();
+                    let (f, g) = (bx * p[0] + by * p[1] + bz * p[2] + s * vp - p[3], bx * q[0] + by * q[1] + bz * q[2] + s * vq - q[3]);
+                    let h = (0.7 - (f - g).abs()).max(0.0); let f = if f < g { f } else { g } - h * h * 0.357;
+                    hit |= (f > 0.0) & (near2 < 1.0) & (x[i] < end);
+                }
+                if hit { return true; }
+            }
+        }
+        false
+    }
 }
 
 #[derive(Default)]
