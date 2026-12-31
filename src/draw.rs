@@ -1,5 +1,6 @@
 //! Draws the skeleton. Parts are 3D ellipsoids and "balls joined by a skin"; both have simple exact
 //! outlines when seen from any angle, so the owl can face any way without a single drawn sprite.
+mod festive;
 use crate::math::*;
 use crate::rig::*;
 use crate::ink::Ink;
@@ -108,7 +109,7 @@ fn ellipse(a: f32, b: f32) -> Vec<P2> {
 }
 
 #[derive(Clone)]
-enum Solid { Egg(Ellipsoid), Skin(Vec<(V3, f32)>) }
+enum Solid { Egg(Ellipsoid), Skin(Vec<(V3, f32)>), /** Like a skin, but over any number of balls. */ Hull(Vec<(V3, f32)>) }
 enum Mark { Fill(Vec<P2>, u32), Line(Vec<P2>, f32, u32) }
 struct Part { z: f32, solids: Vec<(Solid, u32)>, marks: Vec<Mark>, rim: Option<u32>, over: Option<Over> }
 /// Where a part may be painted over the body.
@@ -295,7 +296,7 @@ impl Pen<'_> {
         for (o, (c, r)) in buf.iter_mut().zip(b) { *o = (self.at((c.x, c.y)), (r + grow) * self.k); }
         if let To::List(l) = &mut self.to { l.balls(&buf[..b.len().min(3)]); }
     }
-    fn solid(&mut self, s: &Solid, grow: f32) { match s { Solid::Egg(e) => self.add(&e.outline(grow)), Solid::Skin(b) => self.balls(b, grow) } }
+    fn solid(&mut self, s: &Solid, grow: f32) { match s { Solid::Egg(e) => self.add(&e.outline(grow)), Solid::Skin(b) => self.balls(b, grow), Solid::Hull(b) => self.add(&skin(b, grow)) } }
     fn paint(&mut self, rgb: u32, alpha: f32, may: &May) {
         let alpha = alpha * self.alpha;
         match &mut self.to {
@@ -526,7 +527,7 @@ fn draw(room: &mut Room, cv: &mut Pen, x: &[f32; N], theme: Theme, bits: &[Parti
         // Like the wings, the beak is painted twice: behind the head, and on top of it where it stands out from the face.
         let beak = |z, over| Part { z, solids: vec![(Solid::Skin(beak.clone()), p.beak)], marks: vec![], rim: None, over };
         parts.push(beak(head.c.z.max(body.c.z) + 11.9, None)); parts.push(beak(head.c.z.max(body.c.z) + 12.1, Some(Over::Beak)));
-        let head_edge = head.outline(0.0);
+        let head_edge = head.outline(0.0); let mut near_tuft = None;
         for s in [-1.0f32, 1.0] {
             let perk = x[TUFT];
             let base = v3(s * 15.0, 12.5, 1.0);
@@ -536,7 +537,7 @@ fn draw(room: &mut Room, cv: &mut Pen, x: &[f32; N], theme: Theme, bits: &[Parti
             let (b, t) = (head.c + hm * base, head.c + hm * tip);
             let sticks_out = head_edge.iter().map(|e| (e.0 - t.x).hypot(e.1 - t.y)).fold(f32::MAX, f32::min);
             let k = if (hm * v3(s, 0., 0.)).z < -0.3 { smooth((sticks_out - 5.0) / 6.0) } else { 1.0 };
-            if k > 0.02 { solids.push((Solid::Skin(vec![(b, 7.0 * k), (b.lerp(t, k), 1.6)]), p.head)); }
+            if k > 0.02 { let tuft = [(b, 7.0 * k), (b.lerp(t, k), 1.6)]; solids.push((Solid::Skin(tuft.to_vec()), p.head)); if (hm * v3(s, 0., 0.)).z > 0.0 { near_tuft = Some((s, tuft)); } }
         }
         solids.push((Solid::Egg(head), p.head));
         let eye_dir = |s: f32| v3(s * 0.47, 0.02, 0.88);
@@ -581,7 +582,9 @@ fn draw(room: &mut Room, cv: &mut Pen, x: &[f32; N], theme: Theme, bits: &[Parti
             marks.push(Mark::Fill(skin(&jaw, 0.0), p.beak));
             marks.push(Mark::Fill(skin(&mouth, 0.0), 0x6d2132)); marks.push(Mark::Fill(skin(&tongue, 0.0), 0xd9707c));
         }
-        parts.push(Part { z: head.c.z.max(body.c.z) + 12.0, solids, marks, rim: Some(p.rim), over: None });
+        let z = head.c.z.max(body.c.z) + 12.0;
+        parts.push(Part { z, solids, marks, rim: Some(p.rim), over: None });
+        festive::hat(x, &head, z, near_tuft, &p, &mut parts);
     }
 
     parts.sort_by(|a, b| a.z.total_cmp(&b.z));
