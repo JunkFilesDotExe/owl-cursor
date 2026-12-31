@@ -77,9 +77,9 @@ pub struct Ball { pub x: f32, pub y: f32, pub speed: f32 }
 pub struct Around<'a> { pub world: &'a World, pub pointer: (f32, f32), /** Seconds since anybody touched the mouse or the keyboard. */ pub idle: f32, pub ball: Option<Ball> }
 
 /// `at`: where the point is that the owl follows. `on`: what it stands on there.
-pub struct Roam { pub at: (f32, f32), on: Option<isize>, pub fit: f32, unit: f32, doing: Doing, left: u32, leapt: f32, shun: Vec<(isize, f32)>, clock: f32, seed: u32, /** It has nowhere to be. */ pub gone: bool, /** For tests: rests go by this many times faster. */ pub hurry: f32 }
+pub struct Roam { pub at: (f32, f32), on: Option<isize>, pub fit: f32, unit: f32, doing: Doing, left: u32, leapt: f32, /** It lands on the ball with a leap: that sends it off. */ pub kick: bool, shun: Vec<(isize, f32)>, clock: f32, seed: u32, /** It has nowhere to be. */ pub gone: bool, /** For tests: rests go by this many times faster. */ pub hurry: f32 }
 impl Roam {
-    pub fn new(at: (f32, f32), seed: u32) -> Roam { Roam { at, on: None, fit: 1.0, unit: 1.0, doing: Doing::Rest(0.0), left: 3, leapt: -9.0, shun: vec![], clock: 0.0, seed: seed | 1, gone: false, hurry: 1.0 } }
+    pub fn new(at: (f32, f32), seed: u32) -> Roam { Roam { at, on: None, fit: 1.0, unit: 1.0, doing: Doing::Rest(0.0), left: 3, leapt: -9.0, kick: false, shun: vec![], clock: 0.0, seed: seed | 1, gone: false, hurry: 1.0 } }
     fn rnd(&mut self) -> f32 { self.seed ^= self.seed << 13; self.seed ^= self.seed >> 17; self.seed ^= self.seed << 5; (self.seed >> 8) as f32 / 16777216.0 }
     fn between(&mut self, a: f32, b: f32) -> f32 { a + (b - a) * self.rnd() }
     /// The window that it stands on or flies to.
@@ -99,8 +99,9 @@ impl Roam {
             // An empty desktop is worth as much as three edges.
             let n = (self.rnd() * (lines + floors * 3) as f32) as usize; let (r, q) = (self.rnd(), self.rnd());
             let (id, x, y, unit) = if n < lines { let l = a.world.ledges[n]; (l.id, l.from + (l.to - l.from) * r, l.y, l.unit) } else { let f = a.world.floors[(n - lines) / 3]; (f.id, f.at.l + (f.at.r - f.at.l) * r, f.at.t + (f.at.b - f.at.t) * q, f.unit) };
-            let far = (x - self.at.0).hypot(y - self.at.1) / unit; let hand = (x - a.pointer.0).hypot(y - TALL * 0.5 * unit - a.pointer.1) / unit;
-            let score = self.rnd() * 600.0 - if near { far } else { far * 0.35 } - (260.0 - hand).max(0.0) * 4.0 - if shunned(self, id) { 5000.0 } else { 0.0 };
+            let far = (x - self.at.0).hypot(y - self.at.1) / unit; if !near && self.on == Some(id) && far < 140.0 { continue; } // that would be no change
+            let hand = (x - a.pointer.0).hypot(y - TALL * 0.5 * unit - a.pointer.1) / unit;
+            let score = self.rnd() * 600.0 - if near { far } else { far * 0.2 } - (260.0 - hand).max(0.0) * 4.0 - if shunned(self, id) { 5000.0 } else { 0.0 };
             if best.is_none_or(|b| score > b.0) { best = Some((score, (id, x, y, unit, 1.0))); }
         }
         // Chased away from the only place there is: then rather into the taskbar until that has calmed down.
@@ -126,7 +127,7 @@ impl Roam {
         }
         self.left -= 1; let r = self.rnd();
         match (floor, ledge) {
-            (Some(_), _) if r < 0.42 => { self.doing = Doing::Play(self.clock); }
+            (Some(_), _) if r < 0.32 => { self.doing = Doing::Play(self.clock); }
             (Some(f), _) if r < 0.85 => { let (dx, dy) = (self.between(-460.0, 460.0) * f.unit, self.between(-230.0, 230.0) * f.unit); let pace = if self.rnd() < 0.3 { 165.0 } else { 62.0 }; self.doing = Doing::Walk { x: (self.at.0 + dx).clamp(f.at.l, f.at.r), y: (self.at.1 + dy).clamp(f.at.t, f.at.b), pace: pace * f.unit }; }
             (None, Some(l)) if r < 0.6 && l.to - l.from > 90.0 * l.unit => { let x = self.between(l.from, l.to); self.doing = Doing::Walk { x, y: l.y, pace: 58.0 * l.unit }; }
             _ => if let Some(to) = self.choose(a, false) { self.go(to); } else { self.doing = Doing::Rest(10.0); }
@@ -139,7 +140,7 @@ impl Roam {
 
     /// One frame. Gives back a move for the owl to make, if there is one.
     pub fn step(&mut self, dt: f32, a: &Around, owl: &Owl) -> Option<Trick> {
-        self.clock += dt; let now = self.clock; self.shun.retain(|s| s.1 > now); let mut trick = None;
+        self.clock += dt; let now = self.clock; self.shun.retain(|s| s.1 > now);
         // Is there still something under its feet, or where it is about to land?
         let to = self.at; if self.on.is_some_and(|id| !a.world.stands(id, to.0, to.1)) { self.disturb(); }
         if self.on.is_none() {
@@ -157,17 +158,20 @@ impl Roam {
                 let Some(b) = a.ball else { return None }; let u = self.unit; let far = (b.x - self.at.0).hypot(b.y - self.at.1);
                 let floor = a.world.floors.iter().find(|f| Some(f.id) == self.on).copied(); let Some(f) = floor else { self.rest(); return None };
                 if now - since > 24.0 { self.rest(); return Some(Trick::Hoot); }
-                // Creep up on it while it lies still, and run after it while it rolls.
-                if b.speed < 25.0 * u && far < 78.0 * u && far > 40.0 * u && now - self.leapt > 2.6 { self.doing = Doing::Pounce(since); trick = Some(Trick::Pounce); }
-                else { let (x, y) = (b.x.clamp(f.at.l, f.at.r), b.y.clamp(f.at.t, f.at.b)); let pace = if far > 150.0 * u || b.speed > 25.0 * u { 215.0 } else { 70.0 }; if self.towards(x, y, pace * u * dt) && b.speed < 25.0 * u { // it lies where the owl cannot reach
-                    self.rest(); } }
+                // Run after it while it rolls, but not into it; and pounce once it lies still.
+                let slow = b.speed < 25.0 * u; let on_floor = |x: f32, y: f32| (x.clamp(f.at.l, f.at.r), y.clamp(f.at.t, f.at.b));
+                if slow && far < 78.0 * u && far > 40.0 * u && now - self.leapt > 2.6 { self.doing = Doing::Pounce(since); return Some(Trick::Pounce); }
+                let short = if slow && far < 85.0 * u { 0.0 } else { 62.0 * u }; if far <= short { return None; }
+                let k = (far - short) / far.max(1.0); let (x, y) = on_floor(self.at.0 + (b.x - self.at.0) * k, self.at.1 + (b.y - self.at.1) * k);
+                // It lies where the owl cannot reach it.
+                if self.towards(x, y, if slow { 110.0 } else { 235.0 } * u * dt) && slow && now - self.leapt > 5.0 { self.rest(); }
             }
             Doing::Pounce(since) => {
                 // The move itself takes a moment of crouching. Then the owl goes where the ball is.
-                let t = owl.pouncing(); self.doing = Doing::Pounce(since); if t.is_none_or(|t| t > 0.0) { if let Some(b) = a.ball { self.at = (b.x, b.y); } self.leapt = now; self.doing = Doing::Play(since); if let Some(f) = a.world.floors.iter().find(|f| Some(f.id) == self.on) { self.at = (self.at.0.clamp(f.at.l, f.at.r), self.at.1.clamp(f.at.t, f.at.b)); } }
+                let t = owl.pouncing(); self.doing = Doing::Pounce(since); if t.is_none_or(|t| t > 0.0) { if let Some(b) = a.ball { self.at = (b.x, b.y); } self.leapt = now; self.kick = true; self.doing = Doing::Play(since); if let Some(f) = a.world.floors.iter().find(|f| Some(f.id) == self.on) { self.at = (self.at.0.clamp(f.at.l, f.at.r), self.at.1.clamp(f.at.t, f.at.b)); } }
             }
         }
-        trick
+        None
     }
     fn rest(&mut self) { self.doing = Doing::Rest(self.between(3.0, 12.0)); }
     /// True once it is there.

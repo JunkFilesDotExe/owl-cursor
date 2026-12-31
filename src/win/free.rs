@@ -20,6 +20,7 @@ impl App {
     /// Keeps the picture of the desktop fresh. False if there is no place for an owl on it at all.
     pub unsafe fn look_around(&mut self) -> bool {
         world::SCALE.store(self.set.scale.to_bits(), Relaxed); world::WANTED.store(true, Relaxed);
+        world::LASTS.store(if self.owl.asleep() { 900 } else if self.free.roam.as_ref().is_some_and(|r| r.resting()) { 600 } else { 300 }, Relaxed);
         if let Some(w) = world::news() { self.free.world = Some(w); }
         // The window under its feet is asked every time, so that the owl doesn't hang in the air.
         let perch = self.free.roam.as_ref().and_then(|r| r.perch());
@@ -49,8 +50,9 @@ impl App {
         if on && heard.wheel != 0.0 { self.step_aside(now); } else { self.take_mouse(on); }
         if !on { self.free.strokes = 0; } else if dx != 0 && dx.signum() != self.free.way { self.free.way = dx.signum(); self.free.strokes += 1; }
         if self.free.strokes > 3 && self.free.stroked.is_none_or(|t| now - t > Duration::from_secs(4)) { self.free.stroked = Some(now); self.free.strokes = 0; self.owl.play(Trick::Petted); if let Some(r) = &mut self.free.roam { r.stay(8.0); } }
+        let ball = self.yarn.as_ref().filter(|_| self.free.roam.as_ref().is_some_and(|r| r.plays())).map(|y| (y.x, y.y + 40.0 * i.unit));
         let near = (i.x - self.owl.x).hypot(i.y - self.owl.y) < 330.0 * i.unit && self.free.moved.is_some_and(|t| now - t < Duration::from_millis(1600));
-        Input { x, y, unit: i.unit, hour: i.hour, second: i.second, free: true, fit, eye: near.then_some((i.x, i.y)), room_top: super::ROOMY, room_left: super::ROOMY, room_right: super::ROOMY, ..Default::default() }
+        Input { x, y, unit: i.unit, hour: i.hour, second: i.second, free: true, fit, eye: ball.or(near.then_some((i.x, i.y))), room_top: super::ROOMY, room_left: super::ROOMY, room_right: super::ROOMY, ..Default::default() }
     }
     /// Somebody scrolls, and the owl is in the way: that is meant for what is behind it.
     unsafe fn step_aside(&mut self, now: Instant) { self.free.let_through = Some(now); self.take_mouse(false); if let Some(r) = &mut self.free.roam { r.disturb(); } }
