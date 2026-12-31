@@ -49,3 +49,9 @@ opt-level = 3
 lto = true
 codegen-units = 1
 strip = true
+
+# For tests that need no finished program: about as fast to run, and much faster to build.
+[profile.quick]
+inherits = "release"
+lto = false
+codegen-units = 16
