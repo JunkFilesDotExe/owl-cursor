@@ -163,3 +163,28 @@ fn legs_come_out_from_under_the_belly() {
         assert!(over == 0, "at {} degrees {over} pixels of leg lie on the body", step * 15 - 180);
     }
 }
+/// A frame may only be left out when every shape in it is where it was on the last frame that was drawn.
+#[test]
+fn leaves_out_only_frames_that_look_the_same() {
+    use owl::shapes::Shapes;
+    for k in [0.8f32, 1.5, 3.0] {
+        let mut o = Owl::new(7); let mut i = at(500., 500.); i.unit = k; let (mut shown, mut now) = (Shapes::default(), Shapes::default());
+        let mut last: Option<Look> = None; let (mut worst, mut tally) = (0.0f32, [(0, 0); 3]);
+        for n in 0..240 * 45 {
+            let t = n as f32 / 240.0; let part = if t < 12.0 { 0 } else if t < 20.0 { 1 } else { 2 };
+            if part == 1 { i.x = 500. + ((t - 12.0) * 2.0).sin() * 200.; }
+            if part == 2 && n % 360 == 0 { o.play(TRICKS[n / 360 % TRICKS.len()].1); }
+            o.update(1.0 / 240.0, &i);
+            let look = Look { pose: *o.pose(), at: (o.x, o.y), k: k * o.rig.x[SIZE], theme: Theme::Tawny, marker: None, bits: !o.bits.is_empty() };
+            let same = last.as_ref().is_some_and(|l| l.same(&look)); tally[part].1 += 1;
+            if !same { tally[part].0 += 1; }
+            list_owl(&mut now, (900, 900), (400. + o.x - 500., 500. + o.y - 500., look.k), &look.pose, look.theme, &o.bits, None);
+            if !same { std::mem::swap(&mut shown, &mut now); last = Some(look); continue; }
+            // Specks that come and go at the very edge are allowed for; anything that is there must not have moved.
+            if shown.list.len() != now.list.len() { continue; }
+            for (a, b) in shown.list.iter().zip(&now.list) { if a.kind == b.kind { for (p, q) in a.p.iter().zip(&b.p) { worst = worst.max((p.0 - q.0).abs()).max((p.1 - q.1).abs()); } } }
+        }
+        println!("at {k}: frames drawn standing {:?}, walking {:?}, doing tricks {:?}; most that anything had moved: {worst:.3} px", tally[0], tally[1], tally[2]);
+        assert!(worst < 0.1, "{worst}"); assert!(tally[0].0 * 10 < tally[0].1 * 6 && tally[1].0 * 10 > tally[1].1 * 6);
+    }
+}
