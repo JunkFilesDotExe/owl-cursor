@@ -284,6 +284,8 @@ impl Canvas<'_> {
     /// A small wooden sign, `w` by `h`, with a stick towards the edge of the screen it belongs to. The origin is the
     /// middle of its upper side.
     pub fn sign(&mut self, w: f32, h: f32, stick: (f32, f32), lit: bool) { SCRATCH.with(|s| self.pen(&mut s.borrow_mut().ink).sign(w, h, stick, lit)); }
+    /// The string of lights as a ball; `beat` says which bulbs are lit.
+    pub fn lights(&mut self, r: f32, rot: f32, beat: u32) { SCRATCH.with(|s| festive::ball_of_lights(&mut self.pen(&mut s.borrow_mut().ink), r, rot, beat)); }
     pub fn yarn(&mut self, r: f32, rot: f32) { SCRATCH.with(|s| self.pen(&mut s.borrow_mut().ink).yarn(r, rot)); }
 }
 
@@ -607,6 +609,7 @@ fn draw(room: &mut Room, cv: &mut Pen, x: &[f32; N], theme: Theme, bits: &[Parti
         let z = head.c.z.max(body.c.z) + 12.0;
         parts.push(Part { z, solids, marks, rim: Some(p.rim), over: None });
         festive::snow_on_head(x, &head, z, &mut parts);
+        if x[TANGLE] > 0.02 { festive::tangle(x, &body, &head, z, &mut parts); }
         festive::hat(x, &head, z, near_tuft, &p, &mut parts);
         if x[HORN] > 0.05 { festive::horn(x, beak_tip, hm, z, &mut parts); }
     }
