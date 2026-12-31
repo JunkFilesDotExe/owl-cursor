@@ -1,10 +1,8 @@
 :root { color-scheme: light dark; --accent: #6a56cf; --on-accent: #fff;
-  --bg: #f1f0f6; --card: #fff; --line: #e2dfec; --text: #1f1c2c; --soft: #69647e; --well: #e9e6f3; --shadow: 0 1px 2px #2a23501a, 0 4px 14px #2a23500d;
-  --sky-a: #7d8fd6; --sky-b: #f0b9b0; --sky-c: #fbe3bd; --moon: #fff7dd; --glow: #fff4cf; --star: #fff; --star-on: .35; --hill-a: #8a7fbd; --hill-b: #594f8c; --bark: #54402f; --bark-light: #7d6047; --leaf: #5e8f5a; }
+  --bg: #f1f0f6; --card: #fff; --line: #e2dfec; --text: #1f1c2c; --soft: #69647e; --well: #e9e6f3; --shadow: 0 1px 2px #2a23501a, 0 4px 14px #2a23500d; }
 :root[data-colour="1"] { --accent: #a8622a; } :root[data-colour="2"] { --accent: #2f78ad; }
 @media (prefers-color-scheme: dark) {
-  :root { --accent: #a798ff; --on-accent: #17131f; --bg: #17151f; --card: #211e2c; --line: #322e42; --text: #ece9f6; --soft: #a19bb8; --well: #2b2739; --shadow: 0 1px 2px #0006;
-    --sky-a: #0f1030; --sky-b: #2b2762; --sky-c: #5a4384; --moon: #ffeebc; --glow: #ffe9ae; --star-on: 1; --hill-a: #29245a; --hill-b: #161334; --bark: #3a2b25; --bark-light: #5b463a; --leaf: #3f6b4a; }
+  :root { --accent: #a798ff; --on-accent: #17131f; --bg: #17151f; --card: #211e2c; --line: #322e42; --text: #ece9f6; --soft: #a19bb8; --well: #2b2739; --shadow: 0 1px 2px #0006; }
   :root[data-colour="1"] { --accent: #f0ab6b; } :root[data-colour="2"] { --accent: #8cc8f5; }
 }
 * { box-sizing: border-box; margin: 0; } [hidden] { display: none !important; }
@@ -16,10 +14,11 @@ main { display: grid; grid-template: minmax(0, 1fr) / 300px 1fr; height: 100%; }
 #owl { position: absolute; left: 0; top: 0; width: 100%; height: 100%; cursor: pointer; outline: none; }
 #hint { position: absolute; left: 50%; bottom: 26px; translate: -50% 0; padding: 5px 14px; border-radius: 99px; color: #fff; background: #171329a6; font-size: 13px; transition: opacity .5s; pointer-events: none; white-space: nowrap; }
 #owl:focus-visible ~ #hint { outline: 2px solid #fff; } .met #hint { opacity: 0; }
+/* The scene goes by the clock, not by the theme: page.js sets these colours. */
 .sky-a { stop-color: var(--sky-a) } .sky-b { stop-color: var(--sky-b) } .sky-c { stop-color: var(--sky-c) } .glow-a { stop-color: var(--glow); stop-opacity: .5 } .glow-b { stop-color: var(--glow); stop-opacity: 0 }
-.moon { fill: var(--moon) } .hill-a { fill: var(--hill-a) } .hill-b { fill: var(--hill-b) } .bark { fill: var(--bark) } .bark-light { fill: var(--bark-light) } .leaf { fill: var(--leaf) }
-#stars { fill: var(--star); opacity: var(--star-on) }
-#snowcap { fill: #f6f9ff; display: none } .festive #snowcap { display: inline } .festive .leaf { display: none } #lights { display: none } .festive #lights { display: inline }
+#sun circle { fill: var(--sun) } #moon { fill: #ffeebc } #moon .dark { fill: #c9c6e6; opacity: .16 } #moon .spot { fill: #b99f6c; opacity: .22 } #clouds { fill: var(--cloud) } .hill-a { fill: var(--hill-a) } .hill-b { fill: var(--hill-b) } .bark { fill: var(--bark) } .bark-light { fill: var(--bark-light) } .leaf { fill: var(--leaf) }
+#stars { fill: #fff; opacity: var(--stars) }
+#snowcap { fill: var(--snow); display: none } .festive #snowcap { display: inline } .festive .leaf { display: none } #lights { display: none } .festive #lights { display: inline }
 #lights path { fill: none; stroke: #2c5a3f; stroke-width: 2 } #lights.on .odd, #lights:not(.on) .even { opacity: .4 }
 
 #side { display: flex; flex-direction: column; min-width: 0; min-height: 0; padding: 20px 26px 14px; }
@@ -33,13 +32,19 @@ nav button:hover { color: var(--text) } nav button[aria-selected="true"] { backg
 #pages { flex: 1; min-height: 0; overflow-y: auto; margin: 0 -10px; padding: 0 10px; }
 .page { display: grid; gap: 12px; align-content: start; animation: in .22s ease-out } @keyframes in { from { opacity: 0; transform: translateY(6px) } }
 .card { background: var(--card); border: 1px solid var(--line); border-radius: 14px; box-shadow: var(--shadow); }
-.row { display: flex; align-items: center; gap: 16px; padding: 13px 16px; } .row + .row { border-top: 1px solid var(--line) }
+.row { display: flex; align-items: center; gap: 16px; padding: 11px 16px; } .row + .row { border-top: 1px solid var(--line) }
 .row > div:first-child { flex: 1; min-width: 0 } .row b { font-weight: 600 } .note { color: var(--soft); font-size: 12.5px; line-height: 1.35; margin-top: 1px }
 
-#colours { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; padding: 14px 16px 12px; }
+#colours { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; padding: 12px 16px 10px; }
 #colours button { border: 2px solid transparent; border-radius: 12px; background: var(--well); color: var(--soft); font: inherit; font-weight: 600; padding: 0 0 8px; overflow: hidden; transition: border-color .15s, color .15s, transform .15s; }
-#colours button:hover { transform: translateY(-2px) } #colours [aria-checked="true"] { border-color: var(--accent); color: var(--text) } #colours canvas { display: block; width: 100%; height: 86px; }
-.size { padding: 12px 16px 14px; border-top: 1px solid var(--line) } .size header { display: flex; justify-content: space-between; margin-bottom: 8px } .size output { font-variant-numeric: tabular-nums; color: var(--soft) }
+#colours button:hover { transform: translateY(-2px) } #colours [aria-checked="true"] { border-color: var(--accent); color: var(--text) } #colours canvas { display: block; width: 100%; height: 76px; }
+.size { padding: 10px 16px 14px; border-top: 1px solid var(--line) } .size header { display: flex; justify-content: space-between; margin-bottom: 8px } .size output { font-variant-numeric: tabular-nums; color: var(--soft) }
+
+#place { display: grid; grid-template-columns: auto 1fr; gap: 20px; align-items: center; padding: 7px 18px 7px 12px } #place header { display: flex; justify-content: space-between; gap: 10px; margin-bottom: 8px } #place .note { margin: -6px 0 10px } #place output { color: var(--soft); font-variant-numeric: tabular-nums } #place #where { margin-bottom: 4px }
+#dial { position: relative; width: 116px; height: 116px; border-radius: 50%; outline-offset: -2px; touch-action: none } #dial::before { content: ""; position: absolute; inset: 15px; border: 6px solid var(--well); border-radius: 50% }
+#dial i { position: absolute; left: 54px; top: 50px; width: 12px; height: 19px; background: var(--text); clip-path: polygon(0 0, 0 88%, 26% 69%, 46% 100%, 68% 92%, 50% 62%, 100% 62%) }
+#thumb { position: absolute; left: 38px; top: 38px; width: 40px; height: 40px; border-radius: 50%; background: var(--card); box-shadow: 0 0 0 2px var(--accent), var(--shadow); overflow: hidden; transition: translate .16s ease-out, scale .12s } #dial.on #thumb { transition: scale .12s; scale: 1.08 } #thumb canvas { display: block; width: 100%; height: 100% }
+.off #dial, .off input { opacity: .4 }
 
 input[type=range] { appearance: none; width: 100%; height: 6px; border-radius: 9px; background: linear-gradient(90deg, var(--accent) var(--at, 50%), var(--well) var(--at, 50%)); display: block; }
 input[type=range]::-webkit-slider-thumb { appearance: none; width: 20px; height: 20px; border-radius: 50%; background: var(--accent); border: 4px solid var(--card); box-shadow: 0 0 0 1px var(--line), var(--shadow); transition: scale .12s } input[type=range]:active::-webkit-slider-thumb { scale: 1.15 }

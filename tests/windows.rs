@@ -89,6 +89,22 @@ fn mem_mb(c: &Child) -> f32 {
 }
 fn layer_at() -> (i32, i32, i32, i32) { let mut r = RECT { left: 0, top: 0, right: 0, bottom: 0 }; unsafe { GetWindowRect(find(if shown("OwlCursorCard") { "OwlCursorCard" } else { "OwlCursorLayer" }), &mut r); } (r.left, r.top, r.right, r.bottom) }
 
+/// Room around the pointer: set in the file, then changed in the settings, where its edge shows for a moment.
+#[test]
+fn leaves_room_around_the_pointer() {
+    let _desk = DESK.lock().unwrap_or_else(|e| e.into_inner()); unsafe { SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2); }
+    let shots = PathBuf::from(std::env::var_os("OWL_SHOTS").unwrap_or("target/shots".into())); std::fs::create_dir_all(&shots).unwrap(); let appdata = std::env::temp_dir().join(format!("owl-room-{}", std::process::id()));
+    let rest = |x, y| { glide((400, 350), (x, y), 20, |_| {}); nap(1800); let r = layer_at(); ((r.0 + r.2) / 2, r.1, r.3) };
+    go(400, 350); let mut owl = start(&appdata, "greeted=yes\nlanguage=en\ndistance=60\nside=270\n");
+    let (x, top, bottom) = rest(600, 400); println!("60 pixels to the left of 600: the owl is at {x}"); assert!((600 - 60 - 45..600 - 60 - 20).contains(&x) && top < 400 && bottom > 400); shoot(&shots, "12-left");
+    let (x, ..) = rest(3, 400); println!("at the left edge: {x}"); assert!(x > 20); shoot(&shots, "12-edge");
+    // The other side, by hand.
+    unsafe { PostMessageW(find("OwlCursorHost"), WM_APP + 2, 0, 0); } wait_for("the settings", 5000, || shown("OwlCursorSettings")); let panel = find("OwlCursorSettings"); let zone = || unsafe { let h = FindWindowW(null(), wide("Owl Cursor zone").as_ptr()); !h.is_null() && IsWindowVisible(h) != 0 };
+    go(600, 400); nap(500); assert!(!zone()); unsafe { for (bar, at) in [(40, 20), (41, 6)] { let b = GetDlgItem(panel, bar); SendMessageW(b, WM_USER + 5, 1, at); SendMessageW(panel, WM_HSCROLL, 8, b as isize); } }
+    wait_for("the edge of the zone", 2000, zone); nap(500); shoot(&shots, "12-changing"); wait_for("it to go again", 4000, || !zone()); nap(500); let r = layer_at(); let x = (r.0 + r.2) / 2; println!("100 pixels to the right: {x}"); assert!((600 + 100 + 20..600 + 100 + 45).contains(&x));
+    let text = std::fs::read_to_string(appdata.join("OwlCursor/settings.txt")).unwrap(); assert!(text.contains("distance=100") && text.contains("side=90"), "{text}"); quit(&mut owl); let _ = std::fs::remove_dir_all(&appdata);
+}
+
 #[test]
 fn whole_program() {
     let _desk = DESK.lock().unwrap_or_else(|e| e.into_inner());

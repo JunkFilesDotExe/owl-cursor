@@ -21,6 +21,7 @@ pub struct Words {
     pub keys: &'static str, pub key_names: [&'static str; 2], pub keys_note: &'static str, pub keys_taken: &'static str,
     #[cfg(feature = "try-out")] pub again: &'static str,
     pub home: &'static str, pub home_hot: &'static str, pub install: &'static str, pub leave: &'static str, pub leave_settings: &'static str, pub leave_yes: &'static str, pub leave_no: &'static str,
+    pub distance: &'static str, pub side: &'static str, pub on_arrow: &'static str, pub sides: [&'static str; 8],
     pub holidays: &'static str, pub holidays_note: &'static str,
 }
 const EN: Words = Words {
@@ -35,6 +36,7 @@ const EN: Words = Words {
     keys: "Shortcuts", key_names: ["Pause or wake", "Do a trick"], keys_note: "Click a box and press the keys. Backspace clears it.", keys_taken: "That shortcut is already in use. Try a different one.",
     #[cfg(feature = "try-out")] again: "Show the introduction again",
     home: "I live here!", home_hot: "Settings", install: "Install", leave: "Remove the owl from this PC?", leave_settings: "Delete my settings too", leave_yes: "Remove", leave_no: "Keep it",
+    distance: "Distance from arrow", side: "Side", on_arrow: "On the arrow", sides: ["Above", "Upper right", "Right", "Lower right", "Below", "Lower left", "Left", "Upper left"],
     holidays: "Holidays", holidays_note: "A hat in winter, and a party at New Year.",
 };
 const RU: Words = Words {
@@ -49,6 +51,7 @@ const RU: Words = Words {
     keys: "Сочетания клавиш", key_names: ["Пауза", "Показать трюк"], keys_note: "Щёлкните поле и нажмите клавиши. Backspace очищает.", keys_taken: "Это сочетание уже занято. Попробуйте другое.",
     #[cfg(feature = "try-out")] again: "Показать знакомство ещё раз",
     home: "Я живу здесь!", home_hot: "Настройки", install: "Установить", leave: "Удалить сову с этого компьютера?", leave_settings: "Удалить и мои настройки", leave_yes: "Удалить", leave_no: "Оставить",
+    distance: "До стрелки", side: "Сторона", on_arrow: "На стрелке", sides: ["Сверху", "Справа сверху", "Справа", "Справа снизу", "Снизу", "Слева снизу", "Слева", "Слева сверху"],
     holidays: "Праздники", holidays_note: "Зимой шапка, а в Новый год вечеринка.",
 };
 impl Lang {

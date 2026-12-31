@@ -11,6 +11,7 @@ pub mod gpu;
 pub mod math;
 pub mod rig;
 pub mod update;
+mod zone;
 pub use brain::{CursorKind, Input, Owl, Trick, TRICKS};
 pub use party::{Act, Hat};
 pub use draw::Theme;
