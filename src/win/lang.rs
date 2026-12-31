@@ -18,10 +18,11 @@ pub struct Words {
     pub settings: &'static str, pub fast: &'static str, pub fast_note: &'static str, pub smooth: &'static str, pub smooth_note: &'static str, pub close: &'static str,
     pub card: &'static str, pub no_card: &'static str, pub lost_card: &'static str, pub processor: &'static str, pub of_core: &'static str, pub of_card: &'static str, pub fps: &'static str, pub mb: &'static str,
     pub check: &'static str, pub check_now: &'static str, pub answers: [&'static str; 3], pub check_note: &'static str, pub is_here: fn(&str) -> String, pub update: &'static str, pub updating: &'static str, pub update_failed: &'static str, pub update_to: fn(&str, bool) -> String,
-    pub keys: &'static str, pub key_names: [&'static str; 2], pub keys_note: &'static str, pub keys_taken: &'static str,
+    pub keys: &'static str, pub key_names: [&'static str; 3], pub keys_note: &'static str, pub keys_taken: &'static str,
     #[cfg(feature = "try-out")] pub again: &'static str,
     pub home: &'static str, pub home_hot: &'static str, pub install: &'static str, pub leave: &'static str, pub leave_settings: &'static str, pub leave_yes: &'static str, pub leave_no: &'static str,
     pub distance: &'static str, pub side: &'static str, pub on_arrow: &'static str, pub sides: [&'static str; 8],
+    pub free: &'static str, pub come_here: &'static str, pub let_go: &'static str,
     pub holidays: &'static str, pub holidays_note: &'static str,
 }
 const EN: Words = Words {
@@ -33,10 +34,11 @@ const EN: Words = Words {
     card: "Draw with the graphics card", no_card: "No usable graphics card. ", lost_card: "The graphics card failed. ", processor: "Processor", of_core: "of one core", of_card: "of the card", fps: "fps", mb: "MB",
     check: "Check for updates", check_now: "Check now", answers: ["Looking…", "You have the newest version.", "Couldn't check right now. Try again later."], check_note: "Once a day. Installs only when you say so.", is_here: |v| format!("{v} is here!"), update: "Update", updating: "Updating…", update_failed: "That didn't work",
     update_to: |v, failed| if failed { format!("Update to {v} (didn't work, try again)") } else { format!("Update to {v}") },
-    keys: "Shortcuts", key_names: ["Pause or wake", "Do a trick"], keys_note: "Click a box and press the keys. Backspace clears it.", keys_taken: "That shortcut is already in use. Try a different one.",
+    keys: "Shortcuts", key_names: ["Pause or wake", "Do a trick", "Call the free owl"], keys_note: "Click a box and press the keys. Backspace clears it.", keys_taken: "That shortcut is already in use. Try a different one.",
     #[cfg(feature = "try-out")] again: "Show the introduction again",
     home: "I live here!", home_hot: "Settings", install: "Install", leave: "Remove the owl from this PC?", leave_settings: "Delete my settings too", leave_yes: "Remove", leave_no: "Keep it",
     distance: "Distance from arrow", side: "Side", on_arrow: "On the arrow", sides: ["Above", "Upper right", "Right", "Lower right", "Below", "Lower left", "Left", "Upper left"],
+    free: "Free owl (it lives on the desktop)", come_here: "Come here", let_go: "Off you go",
     holidays: "Holidays", holidays_note: "A hat in winter, and a party at New Year.",
 };
 const RU: Words = Words {
@@ -48,10 +50,11 @@ const RU: Words = Words {
     card: "Рисовать на видеокарте", no_card: "Подходящей видеокарты нет. ", lost_card: "Видеокарта дала сбой. ", processor: "Процессор", of_core: "одного ядра", of_card: "видеокарты", fps: "к/с", mb: "МБ",
     check: "Проверять обновления", check_now: "Проверить", answers: ["Проверяю…", "У вас последняя версия.", "Сейчас не получилось. Попробуйте позже."], check_note: "Раз в день. Без вашего согласия не ставит.", is_here: |v| format!("Вышла {v}!"), update: "Обновить", updating: "Обновляю…", update_failed: "Не получилось",
     update_to: |v, failed| if failed { format!("Обновить до {v} (не вышло, попробовать ещё)") } else { format!("Обновить до {v}") },
-    keys: "Сочетания клавиш", key_names: ["Пауза", "Показать трюк"], keys_note: "Щёлкните поле и нажмите клавиши. Backspace очищает.", keys_taken: "Это сочетание уже занято. Попробуйте другое.",
+    keys: "Сочетания клавиш", key_names: ["Пауза", "Показать трюк", "Позвать сову"], keys_note: "Щёлкните поле и нажмите клавиши. Backspace очищает.", keys_taken: "Это сочетание уже занято. Попробуйте другое.",
     #[cfg(feature = "try-out")] again: "Показать знакомство ещё раз",
     home: "Я живу здесь!", home_hot: "Настройки", install: "Установить", leave: "Удалить сову с этого компьютера?", leave_settings: "Удалить и мои настройки", leave_yes: "Удалить", leave_no: "Оставить",
     distance: "До стрелки", side: "Сторона", on_arrow: "На стрелке", sides: ["Сверху", "Справа сверху", "Справа", "Справа снизу", "Снизу", "Слева снизу", "Слева", "Слева сверху"],
+    free: "Вольная сова (живёт на рабочем столе)", come_here: "Лети сюда", let_go: "Лети гуляй",
     holidays: "Праздники", holidays_note: "Зимой шапка, а в Новый год вечеринка.",
 };
 impl Lang {

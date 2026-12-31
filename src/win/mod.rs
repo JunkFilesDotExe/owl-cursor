@@ -2,6 +2,7 @@
 mod arrow;
 mod card;
 mod errand;
+mod free;
 mod holiday;
 mod install;
 mod lang;
@@ -15,6 +16,7 @@ mod sign;
 mod single;
 mod updater;
 mod window;
+mod world;
 
 use layer::Layer;
 use owl::{draw::*, rig::SIZE as BODY_SIZE, CursorKind, Input, Owl, TRICKS};
@@ -41,7 +43,7 @@ const ROOMY: f32 = 1.0e6;
 const SCENES: [(&str, &str); 4] = [("Play midnight", "2026-12-31 23:59:48"), ("Play coming back later", "2027-01-01 11:00:00"), ("Winter hat (December 15 to 30)", "2026-12-20 12:00:00"), ("After the holidays", "2027-01-20 12:00:00")];
 
 mod id {
-    pub const PAUSE: usize = 1; pub const YARN: usize = 2; pub const HIDE_ARROW: usize = 3; pub const AUTOSTART: usize = 4; pub const QUIT: usize = 5; pub const FAST: usize = 6; pub const SETTINGS: usize = 7; pub const CARD: usize = 8; pub const SMOOTH: usize = 9; pub const CHECK: usize = 10; pub const UPDATE: usize = 11; pub const HOLIDAYS: usize = 12; pub const CHECK_NOW: usize = 13; pub const INSTALL: usize = 14; #[cfg(feature = "try-out")] pub const AGAIN: usize = 15; #[cfg(feature = "pretend-holidays")] pub const SCENE: usize = 500;
+    pub const PAUSE: usize = 1; pub const YARN: usize = 2; pub const HIDE_ARROW: usize = 3; pub const AUTOSTART: usize = 4; pub const QUIT: usize = 5; pub const FAST: usize = 6; pub const SETTINGS: usize = 7; pub const CARD: usize = 8; pub const SMOOTH: usize = 9; pub const CHECK: usize = 10; pub const UPDATE: usize = 11; pub const HOLIDAYS: usize = 12; pub const CHECK_NOW: usize = 13; pub const INSTALL: usize = 14; pub const FREE: usize = 16; pub const CALL: usize = 17; #[cfg(feature = "try-out")] pub const AGAIN: usize = 15; #[cfg(feature = "pretend-holidays")] pub const SCENE: usize = 500;
     pub const THEME: usize = 100; pub const SIZE: usize = 200; pub const TRICK: usize = 300; pub const LANG: usize = 400;
 }
 
@@ -50,10 +52,11 @@ mod id {
 struct Heard { clicks: [u8; 3], wheel: f32, mouse: bool }
 
 struct Yarn { layer: Layer, x: f32, y: f32, vx: f32, vy: f32, rot: f32, placed: bool }
+impl Yarn { fn new(inst: HINSTANCE) -> Option<Yarn> { Layer::new(wide("OwlCursorLayer").as_ptr(), wide("Owl Cursor yarn").as_ptr(), inst).map(|layer| Yarn { layer, x: 0., y: 0., vx: 0., vy: 0., rot: 0., placed: false }) } }
 
 struct App {
     host: HWND, inst: HINSTANCE, set: Settings, paused: bool,
-    owl: Owl, ring: ring::Ring, layer: Layer, yarn: Option<Yarn>, asks: mpsc::Sender<Ask>, last_failed: Option<Instant>,
+    owl: Owl, free: free::Free, ring: ring::Ring, layer: Layer, yarn: Option<Yarn>, asks: mpsc::Sender<Ask>, last_failed: Option<Instant>,
     heard: Heard, held: [bool; 3], last_raw_click: Instant,
     cursors: [(HCURSOR, CursorKind); 5], cursor_gone: Option<Instant>,
     dpi: f32, menu: bool,
@@ -61,7 +64,7 @@ struct App {
     last_input: u32, maybe_key: bool, last_key: Instant,
     card: card::Card, meter: card::Meter, hidden_since: Option<Instant>,
     panel: Option<window::Panel>, page: Option<page::Page>, no_page: bool, /** Since when the introduction is due. */ welcome: Option<Instant>, install_failed: bool, #[cfg(feature = "try-out")] again: bool, keys_taken: [bool; 2],
-    away: bool, taskbar_created: u32, in_tick: bool, last_pointer: (f32, f32),
+    away: bool, taskbar_created: u32, in_tick: bool, last_pointer: (f32, f32), /** What pushed the ball last. */ last_push: (f32, f32),
     /// The frame that is on the screen: who drew it, when, and what it shows.
     drawn: Option<(bool, Instant, Look)>,
     news: Option<errand::News>, updates: mpsc::Sender<updater::Tell>, asked_where: Instant, /** What came of looking for an update by hand. */ asked: Option<updater::Answer>,
@@ -108,11 +111,11 @@ pub fn main() {
         let (updates, orders) = mpsc::channel(); let (wanted, checked, found, shown) = (set.check_updates, set.update_checked, set.update_found, set.update_shown);
         std::thread::spawn(move || updater::run(host_id, orders, wanted, checked));
         let mut boxed = Box::new(App {
-            host, inst, set, paused: false, owl: Owl::new(std::process::id() ^ 0x5bd1e995), ring: Default::default(), layer, yarn: None, asks, last_failed: None,
+            host, inst, set, paused: false, owl: Owl::new(std::process::id() ^ 0x5bd1e995), free: Default::default(), ring: Default::default(), layer, yarn: None, asks, last_failed: None,
             heard: Default::default(), held: [false; 3], last_raw_click: now,
             cursors: [(cur(IDC_ARROW), CursorKind::Arrow), (cur(IDC_HAND), CursorKind::Hand), (cur(IDC_IBEAM), CursorKind::Text), (cur(IDC_WAIT), CursorKind::Busy), (cur(IDC_APPSTARTING), CursorKind::Busy)],
             cursor_gone: None, dpi: 0.0, menu: false, last: now, next_look: now, last_input: 0, maybe_key: false, last_key: now, card: card::Card::new(), meter: card::Meter::new(), hidden_since: None, panel: None, page: None, no_page: false, welcome: None, install_failed: false, #[cfg(feature = "try-out")] again: false, keys_taken: [false; 2], away: false,
-            taskbar_created: RegisterWindowMessageW(wide("TaskbarCreated").as_ptr()), in_tick: false, last_pointer: (0., 0.), drawn: None, news: None, updates, asked_where: now, asked: None, holiday: holiday::Holiday::new(), tangled_at: None, born: now,
+            taskbar_created: RegisterWindowMessageW(wide("TaskbarCreated").as_ptr()), in_tick: false, last_pointer: (0., 0.), last_push: (0., 0.), drawn: None, news: None, updates, asked_where: now, asked: None, holiday: holiday::Holiday::new(), tangled_at: None, born: now,
         });
         APP = &mut *boxed;
         let a = &mut *APP;
@@ -151,12 +154,13 @@ pub fn main() {
         let mut msg: MSG = std::mem::zeroed();
         'run: loop {
             let a = &mut *APP;
-            let idle = if a.away || a.paused { 250 } else if a.set.smooth { 0 } else if a.owl.asleep() { 60 } else if a.owl.calm() && a.yarn_still() && !a.set.fast { 33 } else { 0 };
+            // A free owl that sits there has nothing to be quick for.
+            let free = a.free.roam.is_some(); let idle = if a.away || a.paused { 250 } else if a.set.smooth { 0 } else if a.owl.asleep() { if free { 100 } else { 60 } } else if a.owl.calm() && a.yarn_still() && (free || !a.set.fast) { if free { 50 } else { 33 } } else { 0 };
             let moving = idle == 0;
             if moving != ANIMATING.swap(moving, Relaxed) && moving { pacer.thread().unpark(); }
             // A gaming mouse sends a thousand messages a second or more. Waking up for each costs more than drawing the
             // owl, so they wait for the next frame. Only an owl that is resting with its eyes open wakes for them.
-            let news = if moving || a.away || a.paused { QS_ALLINPUT & !QS_RAWINPUT } else { QS_ALLINPUT };
+            let news = if moving || free || a.away || a.paused { QS_ALLINPUT & !QS_RAWINPUT } else { QS_ALLINPUT };
             // If the screen skips a refresh, or stops (locked, asleep), the time limit keeps things going.
             let woke = if moving { MsgWaitForMultipleObjectsEx(1, &next_frame, 25, news, MWMO_INPUTAVAILABLE) } else { MsgWaitForMultipleObjectsEx(0, null(), idle, news, MWMO_INPUTAVAILABLE) };
             a.raw_all();
@@ -196,7 +200,8 @@ fn tick() {
 
 unsafe extern "system" fn layer_proc(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LRESULT {
     // Not passing WM_WINDOWPOSCHANGED on saves two more messages for every move.
-    match m { WM_WINDOWPOSCHANGED => 0, WM_NCHITTEST => HTTRANSPARENT as LRESULT, WM_MOUSEACTIVATE => MA_NOACTIVATE as LRESULT, _ => DefWindowProcW(h, m, w, l) }
+    match m { WM_WINDOWPOSCHANGED => 0, WM_NCHITTEST if app().is_some_and(|a| a.free.under_hand) => HTCLIENT as LRESULT, WM_NCHITTEST => HTTRANSPARENT as LRESULT, WM_MOUSEACTIVATE => MA_NOACTIVATE as LRESULT,
+        WM_LBUTTONUP => { if let Some(a) = app() { a.poked(); } 0 } WM_RBUTTONUP => { if let Some(a) = app() { a.open_menu(); } 0 } WM_SETCURSOR => { SetCursor(LoadCursorW(null_mut(), IDC_HAND)); 1 } _ => DefWindowProcW(h, m, w, l) }
 }
 unsafe extern "system" fn host_proc(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LRESULT {
     let Some(a) = app() else { return DefWindowProcW(h, m, w, l) };
@@ -261,7 +266,9 @@ impl App {
         let seen = GetCursorInfo(&mut ci) != 0 && GetCursorPos(&mut pt) != 0; // fails on the lock screen
         let visible = seen && ci.flags & CURSOR_SHOWING != 0;
         if visible { self.cursor_gone = None; } else if self.cursor_gone.is_none() { self.cursor_gone = Some(now); }
-        let away = !seen || scout::FULL_SCREEN.load(Relaxed) || self.cursor_gone.is_some_and(|t| now - t > Duration::from_millis(900));
+        if self.free.called && self.idle_for() > 25.0 { self.call(); } // left alone for a while, it goes its own way again
+        let free = self.is_free(); if !free { self.end_roaming(); }
+        let away = !seen || scout::FULL_SCREEN.load(Relaxed) || if free { !self.look_around() } else { self.cursor_gone.is_some_and(|t| now - t > Duration::from_millis(900)) };
         if self.paused || away {
             self.away = away; self.drawn = None; self.owl.stop_party();
             self.layer.hide(); self.card.hide(); self.ring.hide(); self.interrupt_errand(false); if let Some(y) = &mut self.yarn { y.layer.hide(); }
@@ -272,10 +279,11 @@ impl App {
         }
         self.hidden_since = None; self.meter.frame();
         let (px, py) = (pt.x as f32, pt.y as f32);
-        if self.away || self.dpi == 0.0 { self.away = false; self.holiday.fresh = true; self.owl.place(px, py); self.last_pointer = (px, py); }
+        if self.away || self.dpi == 0.0 { self.away = false; self.holiday.fresh = true; if self.dpi == 0.0 || !free { self.owl.place(px, py); } self.last_pointer = (px, py); self.last_push = (self.owl.x, self.owl.y); }
+        let at = if free { POINT { x: self.owl.x as i32, y: self.owl.y as i32 - 1 } } else { pt };
 
         // --- screen ---
-        let mon = MonitorFromPoint(pt, MONITOR_DEFAULTTONEAREST);
+        let mon = MonitorFromPoint(at, MONITOR_DEFAULTTONEAREST);
         let mut mi = MONITORINFO { cbSize: size_of::<MONITORINFO>() as u32, ..std::mem::zeroed() };
         GetMonitorInfoW(mon, &mut mi);
         let rc = mi.rcMonitor;
@@ -326,15 +334,17 @@ impl App {
         let input = Input {
             x: px, y: py, unit: k, left: self.held[0], right: self.held[1], middle: self.held[2], clicks: heard.clicks, wheel: heard.wheel,
             cursor: kind, menu: self.menu, glued: hidden, room_top, room_right, room_left, room_bottom, zone, side: (self.set.side as f32).to_radians(),
-            keys, caret: scout::caret(), hour: scout::MINUTES.load(Relaxed) as f32 / 60.0, second: (self.holiday.now().second % 60.0) as f32,
+            keys, caret: scout::caret(), hour: scout::MINUTES.load(Relaxed) as f32 / 60.0, second: (self.holiday.now().second % 60.0) as f32, ..Default::default()
         };
         if self.news.as_ref().is_some_and(|n| matches!(n.stage, errand::Stage::Waiting(_))) && now - self.asked_where > Duration::from_secs(1) { self.asked_where = now; let _ = self.asks.send(Ask::Where); }
         self.introduce(); self.celebrate();
+        let input = if free { self.roam(now, dt, input, (pt.x, pt.y), &heard) } else { input };
         let input = self.plan_errand(now, dt, input);
         let dt = dt.as_secs_f32();
         self.owl.update(dt, &input); self.move_sign();
-        self.move_yarn(dt, k, (px, py));
-        self.last_pointer = (px, py);
+        let push = if free { (self.owl.x, self.owl.y - 6.0 * k) } else { (px, py) }; if !free { self.last_push = self.last_pointer; }
+        self.move_yarn(dt, k, push);
+        self.last_pointer = (px, py); self.last_push = push;
 
         // --- paint. ---
         let reach = self.owl.reach(); let (l, t) = ((reach.0 * k).ceil(), (reach.1 * k).ceil());
@@ -389,7 +399,7 @@ impl App {
     fn yarn_still(&self) -> bool { self.yarn.as_ref().is_none_or(|y| y.vx.hypot(y.vy) < 2.0) }
     fn apply_toys(&mut self) {
         if self.set.yarn && self.yarn.is_none() {
-            self.yarn = Layer::new(wide("OwlCursorLayer").as_ptr(), wide("Owl Cursor yarn").as_ptr(), self.inst).map(|layer| Yarn { layer, x: 0., y: 0., vx: 0., vy: 0., rot: 0., placed: false });
+            self.yarn = Yarn::new(self.inst);
         } else if !self.set.yarn { self.yarn = None; }
     }
     unsafe fn move_yarn(&mut self, dt: f32, k: f32, p: (f32, f32)) {
@@ -405,7 +415,7 @@ impl App {
         let (x0, y0, x1, y1) = (wa.left as f32 + r, wa.top as f32 + r, wa.right as f32 - r, wa.bottom as f32 - r);
         if !b.placed { b.placed = true; b.x = (x0 + x1) * 0.5; b.y = y0 + (y1 - y0) * 0.62; b.vx = 260.0 * self.dpi; }
         // Nudged by whatever the owl runs into it with. Check along the whole path so a fast flick can't jump past.
-        let q = self.last_pointer; let (sx, sy) = (p.0 - q.0, p.1 - q.1);
+        let q = self.last_push; let (sx, sy) = (p.0 - q.0, p.1 - q.1);
         let len2 = sx * sx + sy * sy;
         let t = if len2 > 0.0 { (((b.x - q.0) * sx + (b.y - q.1) * sy) / len2).clamp(0.0, 1.0) } else { 1.0 };
         let (nx, ny) = (b.x - (q.0 + sx * t), b.y - (q.1 + sy * t));
@@ -449,6 +459,7 @@ impl App {
         #[cfg(feature = "pretend-holidays")] { for (i, s) in SCENES.iter().enumerate() { add(m, false, id::SCENE + i, s.0); } AppendMenuW(m, MF_SEPARATOR, 0, null()); }
         #[cfg(feature = "try-out")] { add(m, false, id::AGAIN, w.again); AppendMenuW(m, MF_SEPARATOR, 0, null()); }
         add(m, self.paused, id::PAUSE, w.pause);
+        if self.set.free { add(m, false, id::CALL, if self.free.called { w.let_go } else { w.come_here }); }
         AppendMenuW(m, MF_SEPARATOR, 0, null());
         sub(m, colours, w.colour); sub(m, sizes, w.size); sub(m, tricks, w.trick);
         add(m, self.set.yarn, id::YARN, w.yarn);
@@ -485,6 +496,7 @@ impl App {
             0 => return,
             id::PAUSE => { self.paused = !self.paused; if !self.paused { self.away = true; } }
             id::YARN => { self.set.yarn = !self.set.yarn; self.apply_toys(); }
+            id::FREE => { self.set.free = !self.set.free; self.free.called = false; } id::CALL => { self.call(); return; }
             id::HIDE_ARROW => self.set.hide_arrow = !self.set.hide_arrow,
             id::AUTOSTART => settings::set_autostart(!settings::autostart()),
             id::FAST => self.set.fast = !self.set.fast, id::SMOOTH => self.set.smooth = !self.set.smooth,

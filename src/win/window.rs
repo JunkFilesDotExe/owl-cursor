@@ -14,7 +14,7 @@ pub const CLASS: &str = "OwlCursorSettings";
 const REBUILD: u32 = WM_APP + 1;
 const TBM_GETPOS: u32 = WM_USER; // missing from windows-sys
 const COLOUR: i32 = 10; const SIZE_BAR: i32 = 11; const LANGUAGE: i32 = 12; const FAST: i32 = 13; const YARN: i32 = 14; const HIDE: i32 = 15; const AUTO: i32 = 16; const CARD: i32 = 17; const SMOOTH: i32 = 18; const CHECK: i32 = 19; const HOLIDAYS: i32 = 32; const CHECK_NOTE: i32 = 33; const CHECK_NOW: i32 = 34;
-const KEY: i32 = 20; const DISTANCE: i32 = 40; const SIDE: i32 = 41; const NOTE: i32 = 30; const COST: i32 = 31;
+const KEY: i32 = 20; const FREE: i32 = 42; const DISTANCE: i32 = 40; const SIDE: i32 = 41; const NOTE: i32 = 30; const COST: i32 = 31;
 /// Layout, in units of 1/96 inch.
 const STRIP: i32 = 190; const WIDE: i32 = 560; const TALL: i32 = 684;
 
@@ -153,7 +153,7 @@ impl App {
         put(label.as_ptr(), words.smooth_note, 0, (x + 17, y + 21, w - 17, 34), NOTE, false); y += 56;
         put(button.as_ptr(), words.card, check, (x, y, w, 20), CARD, false);
         put(label.as_ptr(), "", 0x80 /* a card may have an & in its name */, (x + 17, y + 21, w - 17, 34), COST, false); y += 58;
-        for (i, name) in [(YARN, words.yarn), (HIDE, words.hide_arrow), (AUTO, words.autostart)] { put(button.as_ptr(), name, check, (x, y, w, 20), i, false); y += 24; }
+        for (i, name) in [(YARN, words.yarn), (FREE, words.free), (HIDE, words.hide_arrow), (AUTO, words.autostart)] { put(button.as_ptr(), name, check, (x, y, w, 20), i, false); y += 24; }
         put(button.as_ptr(), words.holidays, check, (x, y, w, 20), HOLIDAYS, false); put(label.as_ptr(), words.holidays_note, 0, (x + 17, y + 21, w - 17, 18), NOTE, false); y += 43;
         put(button.as_ptr(), words.check, check, (x, y, w - 96, 20), CHECK, false); put(label.as_ptr(), words.check_note, 0, (x + 17, y + 21, w - 17, 18), CHECK_NOTE, false); put(button.as_ptr(), words.check_now, WS_TABSTOP | BS_PUSHBUTTON as u32, (x + w - 88, y - 4, 88, 24), CHECK_NOW, false); y += 43;
         y += 6;
@@ -186,7 +186,7 @@ impl App {
         SendMessageW(p.kid(COLOUR), CB_SETCURSEL, self.set.theme, 0); SendMessageW(p.kid(LANGUAGE), CB_SETCURSEL, self.set.lang, 0);
         SendMessageW(p.kid(SIZE_BAR), TBM_SETPOS, 1, (self.set.scale * 20.0).round() as LPARAM); self.show_scale();
         SendMessageW(p.kid(DISTANCE), TBM_SETPOS, 1, (self.set.distance / 5) as LPARAM); SendMessageW(p.kid(SIDE), TBM_SETPOS, 1, (self.set.side / 15) as LPARAM); self.show_place();
-        for (i, on) in [(FAST, self.set.fast), (SMOOTH, self.set.smooth), (CARD, self.set.card), (YARN, self.set.yarn), (HIDE, self.set.hide_arrow), (AUTO, autostart()), (CHECK, self.set.check_updates), (HOLIDAYS, self.set.holidays)] { SendMessageW(p.kid(i), BM_SETCHECK, on as usize, 0); }
+        for (i, on) in [(FAST, self.set.fast), (SMOOTH, self.set.smooth), (CARD, self.set.card), (YARN, self.set.yarn), (HIDE, self.set.hide_arrow), (AUTO, autostart()), (CHECK, self.set.check_updates), (HOLIDAYS, self.set.holidays), (FREE, self.set.free)] { SendMessageW(p.kid(i), BM_SETCHECK, on as usize, 0); }
         for (i, k) in self.set.keys.iter().enumerate() { SendMessageW(p.kid(KEY + i as i32), HKM_SETHOTKEY, *k as usize, 0); }
     }
     /// What came of "Check now", in place of the note under it.
@@ -222,7 +222,7 @@ impl App {
             (COLOUR, CBN_SELCHANGE) => self.chosen(id::THEME + picked()),
             (LANGUAGE, CBN_SELCHANGE) => { self.chosen(id::LANG + picked()); PostMessageW(hwnd, REBUILD, 0, 0); }
             (FAST, BN_CLICKED) => self.chosen(id::FAST), (SMOOTH, BN_CLICKED) => self.chosen(id::SMOOTH), (CARD, BN_CLICKED) => self.chosen(id::CARD), (YARN, BN_CLICKED) => self.chosen(id::YARN),
-            (HIDE, BN_CLICKED) => self.chosen(id::HIDE_ARROW), (AUTO, BN_CLICKED) => self.chosen(id::AUTOSTART), (CHECK, BN_CLICKED) => self.chosen(id::CHECK), (CHECK_NOW, BN_CLICKED) => self.chosen(id::CHECK_NOW), (HOLIDAYS, BN_CLICKED) => self.chosen(id::HOLIDAYS),
+            (HIDE, BN_CLICKED) => self.chosen(id::HIDE_ARROW), (AUTO, BN_CLICKED) => self.chosen(id::AUTOSTART), (CHECK, BN_CLICKED) => self.chosen(id::CHECK), (CHECK_NOW, BN_CLICKED) => self.chosen(id::CHECK_NOW), (HOLIDAYS, BN_CLICKED) => self.chosen(id::HOLIDAYS), (FREE, BN_CLICKED) => self.chosen(id::FREE),
             (k, EN_CHANGE) if (KEY..KEY + self.set.keys.len() as i32).contains(&k) => {
                 let v = SendMessageW(kid, HKM_GETHOTKEY, 0, 0) as u16;
                 // Letting go of the keys counts as a change too; and Ctrl or Alt alone is only the beginning of one.
@@ -255,8 +255,8 @@ impl App {
         // While the keys go into one of the boxes they are not meant yet; and if they do something already, say so.
         if let Some(p) = &self.panel { let f = GetFocus(); if !f.is_null() && (0..self.set.keys.len()).any(|n| p.kid(KEY + n as i32) == f) { self.tell_keys(f != p.kid(KEY + i as i32 - 1)); return; } }
         match i {
-            1 => self.chosen(id::PAUSE),
-            2 if !self.paused => { let n = self.last.elapsed().subsec_nanos() as usize / 100 + self.last_input as usize; self.owl.play(owl::TRICKS[n % owl::TRICKS.len()].1); }
+            1 => self.chosen(id::PAUSE), 3 => self.call(),
+            2 if !self.paused => { let n = self.last.elapsed().subsec_nanos() as usize / 100 + self.last_input as usize; self.owl.play(owl::TRICKS[n % owl::TRICKS.len()].1); if let Some(r) = &mut self.free.roam { r.stay(5.0); } }
             _ => {}
         }
     }

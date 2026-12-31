@@ -34,7 +34,7 @@ pub enum Ask { Tray { what: u32, theme: usize, paused: bool, lang: usize, say: O
 pub fn run(host: isize, asks: Receiver<Ask>) {
     let host = host as HWND;
     let mut hider = arrow::Hider::default();
-    let mut next_slow = Instant::now();
+    let mut next_slow = Instant::now(); let mut next_look = Instant::now();
     loop {
         match asks.recv_timeout(Duration::from_millis(80)) {
             Ok(Ask::Tray { what, theme, paused, lang, say }) => unsafe { tray(host, what, theme, paused, lang, say) },
@@ -49,6 +49,7 @@ pub fn run(host: isize, asks: Receiver<Ask>) {
             let mut pt = POINT { x: 0, y: 0 };
             OVER_MENU.store(GetCursorPos(&mut pt) != 0 && is_menu(WindowFromPoint(pt)), Relaxed);
             if TYPING.load(Relaxed) { CARET.store(text_caret().map_or(i64::MIN, |p| (p.x as i64) << 32 | p.y as u32 as i64), Relaxed); }
+            if super::world::WANTED.load(Relaxed) && Instant::now() >= next_look { next_look = Instant::now() + Duration::from_millis(300); super::world::look(); }
             if Instant::now() >= next_slow {
                 next_slow = Instant::now() + Duration::from_secs(1);
                 let mut t = std::mem::zeroed(); GetLocalTime(&mut t); MINUTES.store(t.wHour as u32 * 60 + t.wMinute as u32, Relaxed);
