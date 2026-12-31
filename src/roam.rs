@@ -51,7 +51,8 @@ impl World {
             };
             for (i, o) in windows.iter().enumerate() {
                 if !o.hosts || o.at.t > s.work.b - 40.0 * s.unit || o.at.t < s.all.t || o.at.r - o.at.l < 3.0 * half { continue; }
-                line(o.id, o.at.t, o.at.l + 6.0 * s.unit, o.at.r - 6.0 * s.unit, &windows[..i]);
+                // Not on the buttons for closing it.
+                line(o.id, o.at.t, o.at.l + 6.0 * s.unit, o.at.r - (180.0 * s.unit).min((o.at.r - o.at.l) * 0.35), &windows[..i]);
             }
             line(id + 1, s.work.b, s.work.l, s.work.r, windows);
             let bar = s.all.b - s.work.b;

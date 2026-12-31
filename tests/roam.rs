@@ -30,7 +30,7 @@ fn an_empty_desktop_is_a_playground() {
 fn it_stays_on_edges_and_off_the_work() {
     // The window in front, one behind it, one that is hidden by both, and the taskbar.
     let front = win(1, 400., 300., 1300., 900.); let w = World::new(&[front, win(2, 900., 420., 1700., 980.), win(3, 500., 500., 1200., 800.)], &[screen()]);
-    println!("{:?}", w.ledges); assert!(w.floors.is_empty() && !w.ledges.iter().any(|l| l.id == 3)); let behind = w.ledges.iter().find(|l| l.id == 2).unwrap(); assert!(behind.from > 1300.);
+    println!("{:?}", w.ledges); assert!(w.floors.is_empty() && !w.ledges.iter().any(|l| l.id == 3)); let behind = w.ledges.iter().find(|l| l.id == 2).unwrap(); assert!(behind.from > 1300. && behind.to < 1600.);
     let mut on = std::collections::HashSet::new();
     for seed in 1..6 { let mut l = Life::new(seed * 7); l.live(&w, 900., |l| if l.t > 4. && l.owl.gait == brain::Gait::Stand && l.roam.resting() { on.insert(l.owl.y.round() as i32);
             let (x, y) = (l.owl.x, l.owl.y); assert!(!(x > 400. && x < 1300. && y > 310. && y < 900.), "in front of the work: {x},{y}"); });
