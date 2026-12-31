@@ -148,7 +148,7 @@ mod web {
             WM_SETTINGCHANGE => dress(h),
             WM_SETFOCUS => if let Some(v) = VIEW.as_ref() { let _ = v.focus(); },
             WM_DPICHANGED => { let r = &*(l as *const RECT); SetWindowPos(h, null_mut(), r.left, r.top, r.right - r.left, r.bottom - r.top, SWP_NOZORDER | SWP_NOACTIVATE); if WORN < THEMES.len() { super::super::icon::wear(h, WORN); } }
-            WM_DESTROY => { let mut o = std::io::stdout(); let _ = writeln!(o, "closed").and_then(|_| o.flush()); PostQuitMessage(0); }
+            WM_DESTROY => { super::super::icon::take_off(h); let mut o = std::io::stdout(); let _ = writeln!(o, "closed").and_then(|_| o.flush()); PostQuitMessage(0); }
             _ => return DefWindowProcW(h, m, w, l),
         }
         0
@@ -165,7 +165,7 @@ mod web {
             let style = WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU | WS_MINIMIZEBOX | WS_CLIPCHILDREN; let px = |v: i32| (v * dpi as i32 + 48) / 96;
             let mut r = RECT { left: 0, top: 0, right: px(WIDE), bottom: px(TALL) }; AdjustWindowRectExForDpi(&mut r, style, 0, 0, dpi); let (w, h) = ((r.right - r.left).min(a.right - a.left), (r.bottom - r.top).min(a.bottom - a.top));
             let hwnd = CreateWindowExW(0, class.as_ptr(), wide("Owl Cursor").as_ptr(), style, (a.left + a.right - w) / 2, (a.top + a.bottom - h) / 2, w, h, null_mut(), null_mut(), inst, null());
-            if hwnd.is_null() { println!("no web view"); return; } dress(hwnd); let id = hwnd as isize;
+            if hwnd.is_null() { println!("no web view"); return; } dress(hwnd); super::super::icon::name(hwnd); let id = hwnd as isize;
             // Its own folder, or it would make one beside the program.
             let mut context = WebContext::new(std::env::var_os("LOCALAPPDATA").map(|d| std::path::PathBuf::from(d).join("OwlCursor").join("WebView")));
             let view = WebViewBuilder::new_with_web_context(&mut context)

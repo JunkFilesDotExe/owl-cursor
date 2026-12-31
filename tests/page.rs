@@ -82,10 +82,10 @@ mod desktop {
     #[test]
     fn its_icon_follows_the_colour() {
         let _desk = DESK.lock().unwrap_or_else(|e| e.into_inner()); let both = |h: HWND, c: &str| [ICON_SMALL, ICON_BIG].iter().all(|w| worn(h, *w) == Some(c));
-        let h = Home::new("colour=Snowy\n"); open(); assert!(both(page().unwrap(), "Snowy"), "on opening"); nap(1500); click(590, 150); until("tawny icons", 4, || both(page().unwrap(), "Tawny")); close(); open(); assert!(both(page().unwrap(), "Tawny"), "on opening again"); close(); drop(h);
+        let h = Home::new("colour=Snowy\n"); open(); assert!(both(page().unwrap(), "Snowy"), "on opening"); nap(1500); click(590, 150); h.soon("colour=Tawny"); until("tawny icons on the page", 4, || both(page().unwrap(), "Tawny")); close(); open(); assert!(both(page().unwrap(), "Tawny"), "on opening again"); close(); drop(h);
         // The plain window has them too.
         let h = Home::new("colour=Snowy\nplain_settings=yes\n"); unsafe { PostMessageW(find("OwlCursorHost"), WM_APP + 2, 0, 0); } let w = || find("OwlCursorSettings"); until("the plain window", 10, || !w().is_null() && unsafe { IsWindowVisible(w()) } != 0); assert!(both(w(), "Snowy"), "on opening");
-        unsafe { let list = GetDlgItem(w(), 10); SendMessageW(list, CB_SETCURSEL, 1, 0); SendMessageW(w(), WM_COMMAND, 10 | (CBN_SELCHANGE as usize) << 16, list as LPARAM); } until("tawny icons", 4, || both(w(), "Tawny")); drop(h);
+        unsafe { let list = GetDlgItem(w(), 10); SendMessageW(list, CB_SETCURSEL, 1, 0); SendMessageW(w(), WM_COMMAND, 10 | (CBN_SELCHANGE as usize) << 16, list as LPARAM); } until("tawny icons on the plain window", 4, || both(w(), "Tawny")); drop(h);
     }
     #[test]
     fn it_leaves_nothing_behind() {
