@@ -1,10 +1,14 @@
 //! The Windows side: reads the pointer, moves a see-through window around, and owns the tray icon.
 mod arrow;
 mod card;
+mod errand;
 mod lang;
 mod layer;
+mod net;
 mod scout;
 mod settings;
+mod sign;
+mod updater;
 mod window;
 
 use layer::Layer;
@@ -28,7 +32,7 @@ const HOST_CLASS: &str = "OwlCursorHost";
 const ROOMY: f32 = 1.0e6;
 
 mod id {
-    pub const PAUSE: usize = 1; pub const YARN: usize = 2; pub const HIDE_ARROW: usize = 3; pub const AUTOSTART: usize = 4; pub const QUIT: usize = 5; pub const FAST: usize = 6; pub const SETTINGS: usize = 7; pub const CARD: usize = 8; pub const SMOOTH: usize = 9;
+    pub const PAUSE: usize = 1; pub const YARN: usize = 2; pub const HIDE_ARROW: usize = 3; pub const AUTOSTART: usize = 4; pub const QUIT: usize = 5; pub const FAST: usize = 6; pub const SETTINGS: usize = 7; pub const CARD: usize = 8; pub const SMOOTH: usize = 9; pub const CHECK: usize = 10; pub const UPDATE: usize = 11;
     pub const THEME: usize = 100; pub const SIZE: usize = 200; pub const TRICK: usize = 300; pub const LANG: usize = 400;
 }
 
@@ -51,6 +55,7 @@ struct App {
     away: bool, taskbar_created: u32, in_tick: bool, last_pointer: (f32, f32),
     /// The frame that is on the screen: who drew it, when, and what it shows.
     drawn: Option<(bool, Instant, Look)>,
+    news: Option<errand::News>, updates: mpsc::Sender<updater::Tell>, asked_where: Instant,
 }
 
 // Window procedures have no other way to reach the state. Everything runs on one thread.
@@ -59,6 +64,7 @@ fn app() -> Option<&'static mut App> { unsafe { APP.as_mut() } }
 
 pub fn main() {
     if arrow::run_as_guard() { return; }
+    let updated = updater::wait_for_the_old_one();
     unsafe {
         let host_class = wide(HOST_CLASS);
         let mutex = wide("Local\\OwlCursor.single"); // kept alive: freeing it could overwrite the error we read next
@@ -80,7 +86,7 @@ pub fn main() {
             let wc = WNDCLASSW { lpfnWndProc: Some(f), hInstance: inst, lpszClassName: name.as_ptr(), hCursor: LoadCursorW(null_mut(), IDC_ARROW), ..std::mem::zeroed() };
             RegisterClassW(&wc);
         }
-        window::register(inst);
+        window::register(inst); sign::register(inst);
         let title = wide("Owl Cursor");
         let host = CreateWindowExW(WS_EX_TOOLWINDOW, host_class.as_ptr(), title.as_ptr(), WS_POPUP, 0, 0, 0, 0, null_mut(), null_mut(), inst, null_mut());
         let Some(layer) = Layer::new(layer_class.as_ptr(), title.as_ptr(), inst) else { return };
@@ -90,12 +96,14 @@ pub fn main() {
         let (asks, inbox) = mpsc::channel();
         let host_id = host as isize;
         std::thread::spawn(move || scout::run(host_id, inbox));
+        let (updates, orders) = mpsc::channel(); let (wanted, checked, found, shown) = (set.check_updates, set.update_checked, set.update_found, set.update_shown);
+        std::thread::spawn(move || updater::run(host_id, orders, wanted, checked));
         let mut boxed = Box::new(App {
             host, inst, set, paused: false, owl: Owl::new(std::process::id() ^ 0x5bd1e995), layer, yarn: None, asks, last_failed: None,
             heard: Default::default(), held: [false; 3], last_raw_click: now,
             cursors: [(cur(IDC_ARROW), CursorKind::Arrow), (cur(IDC_HAND), CursorKind::Hand), (cur(IDC_IBEAM), CursorKind::Text), (cur(IDC_WAIT), CursorKind::Busy), (cur(IDC_APPSTARTING), CursorKind::Busy)],
             cursor_gone: None, dpi: 0.0, menu: false, last: now, next_look: now, last_input: 0, maybe_key: false, last_key: now, card: card::Card::new(), meter: card::Meter::new(), hidden_since: None, panel: None, keys_taken: [false; 2], away: false,
-            taskbar_created: RegisterWindowMessageW(wide("TaskbarCreated").as_ptr()), in_tick: false, last_pointer: (0., 0.), drawn: None,
+            taskbar_created: RegisterWindowMessageW(wide("TaskbarCreated").as_ptr()), in_tick: false, last_pointer: (0., 0.), drawn: None, news: None, updates, asked_where: now,
         });
         APP = &mut *boxed;
         let a = &mut *APP;
@@ -111,6 +119,9 @@ pub fn main() {
         }
         a.apply_toys();
         a.set_keys();
+        // An update that an earlier run found.
+        if let Some(v) = found { if wanted && updater::possible() && v > owl::update::Version::current() { a.new_version(v, shown == Some(v)); } }
+        if updated { a.owl.play(owl::Trick::Flap); }
 
         // Frames are paced by the screen's refresh, but waiting for it happens on a thread of its own. This thread
         // always waits for input and for the next frame together, which is what Windows expects of a healthy program.
@@ -175,6 +186,7 @@ unsafe extern "system" fn host_proc(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LR
         WM_TIMER => tick(), // only while the tray menu is open and has taken over the message loop
         WM_TRAY => if matches!(l as u32, WM_RBUTTONUP | WM_LBUTTONUP | WM_CONTEXTMENU) { a.open_menu(); },
         WM_HELLO => { a.paused = false; a.owl.play(owl::Trick::Hoot); a.open_panel(); }
+        updater::WM_NEWS => a.hear_news(),
         WM_HOTKEY => a.key_pressed(w),
         WM_ENDSESSION => if w != 0 { arrow::restore_if_hidden(); },
         WM_CLOSE => { EndMenu(); PostQuitMessage(0); } // an open menu would hold on to the program
@@ -230,7 +242,7 @@ impl App {
         let away = !seen || scout::FULL_SCREEN.load(Relaxed) || self.cursor_gone.is_some_and(|t| now - t > Duration::from_millis(900));
         if self.paused || away {
             self.away = away; self.drawn = None;
-            self.layer.hide(); self.card.hide(); if let Some(y) = &mut self.yarn { y.layer.hide(); }
+            self.layer.hide(); self.card.hide(); self.hide_sign(); if let Some(y) = &mut self.yarn { y.layer.hide(); }
             scout::HIDE_ARROW.store(false, Relaxed); self.heard = Default::default();
             // Out of sight for a while: give the graphics card back.
             if now - *self.hidden_since.get_or_insert(now) > Duration::from_secs(10) && self.card.window().is_some() { self.card.stop(); }
@@ -283,7 +295,7 @@ impl App {
         let keys = self.key_taps((px, py) != self.last_pointer || heard.mouse);
         if keys > 0 { scout::TYPING.store(true, Relaxed); } else if now - self.last_key > Duration::from_secs(2) { scout::TYPING.store(false, Relaxed); }
 
-        scout::HIDE_ARROW.store(self.set.hide_arrow, Relaxed);
+        scout::HIDE_ARROW.store(self.set.hide_arrow && !self.needs_arrow(), Relaxed);
         let hidden = arrow::hidden();
         let kind = self.cursors.iter().find(|c| c.0 == ci.hCursor).map_or(CursorKind::Other, |c| c.1);
         let input = Input {
@@ -291,8 +303,10 @@ impl App {
             cursor: kind, menu: self.menu, glued: hidden, room_top, room_right, room_left,
             keys, caret: scout::caret(), hour: scout::MINUTES.load(Relaxed) as f32 / 60.0,
         };
+        if self.news.as_ref().is_some_and(|n| matches!(n.stage, errand::Stage::Waiting(_))) && now - self.asked_where > Duration::from_secs(1) { self.asked_where = now; let _ = self.asks.send(Ask::Where); }
+        let input = self.plan_errand(now, dt, input);
         let dt = dt.as_secs_f32();
-        self.owl.update(dt, &input);
+        self.owl.update(dt, &input); self.move_sign();
         self.move_yarn(dt, k, (px, py));
         self.last_pointer = (px, py);
 
@@ -341,6 +355,9 @@ impl App {
         self.maybe_key = news && !mouse && !self.held.contains(&true);
         key as u8
     }
+
+    /// Seconds since anybody touched the mouse or the keyboard.
+    unsafe fn idle_for(&self) -> f32 { windows_sys::Win32::System::SystemInformation::GetTickCount().wrapping_sub(self.last_input) as f32 / 1000.0 }
 
     // --- the ball of yarn ---
     fn yarn_still(&self) -> bool { self.yarn.as_ref().is_none_or(|y| y.vx.hypot(y.vy) < 2.0) }
@@ -397,6 +414,7 @@ impl App {
         for (i, t) in w.sizes.iter().enumerate() { add(sizes, (SIZES[i].1 - self.set.scale).abs() < 0.01, id::SIZE + i, t); }
         for (i, t) in TRICKS.iter().enumerate() { add(tricks, false, id::TRICK + i, l.trick(t.1, t.0)); }
         for (i, t) in [w.automatic, "English", "Русский"].iter().enumerate() { add(langs, i == self.set.lang, id::LANG + i, t); }
+        if let Some(n) = self.news.as_ref().filter(|n| n.stage != errand::Stage::Working) { add(m, false, id::UPDATE, &(w.update_to)(&n.version.to_string(), n.failed)); AppendMenuW(m, MF_SEPARATOR, 0, null()); }
         add(m, self.paused, id::PAUSE, w.pause);
         AppendMenuW(m, MF_SEPARATOR, 0, null());
         sub(m, colours, w.colour); sub(m, sizes, w.size); sub(m, tricks, w.trick);
@@ -427,6 +445,8 @@ impl App {
             id::FAST => self.set.fast = !self.set.fast, id::SMOOTH => self.set.smooth = !self.set.smooth,
             id::CARD => { self.set.card = !self.set.card; self.card.stop(); }
             id::SETTINGS => { self.open_panel(); return; }
+            id::UPDATE => { self.install_update(); return; }
+            id::CHECK => { self.set.check_updates = !self.set.check_updates; let _ = self.updates.send(updater::Tell::Check(self.set.check_updates)); if !self.set.check_updates && self.news.as_ref().is_some_and(|n| n.stage != errand::Stage::Working) { self.news = None; self.owl.mail = false; self.set.update_found = None; } }
             id::QUIT => PostQuitMessage(0),
             t if (id::THEME..id::THEME + THEMES.len()).contains(&t) => self.set.theme = t - id::THEME,
             s if (id::SIZE..id::SIZE + SIZES.len()).contains(&s) => self.set.scale = SIZES[s - id::SIZE].1,
