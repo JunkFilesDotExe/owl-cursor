@@ -27,6 +27,8 @@ mod desktop {
     /// As a hand would, because Windows shows no arrow to somebody who has no mouse.
     fn move_to(p: (i32, i32)) { unsafe { let (w, h) = (GetSystemMetrics(SM_CXSCREEN), GetSystemMetrics(SM_CYSCREEN)); let i = INPUT { r#type: INPUT_MOUSE, Anonymous: INPUT_0 { mi: MOUSEINPUT { dx: (p.0 * 65536 + 32768) / w, dy: (p.1 * 65536 + 32768) / h, mouseData: 0, dwFlags: MOUSEEVENTF_MOVE | MOUSEEVENTF_ABSOLUTE, time: 0, dwExtraInfo: 0 } } }; SendInput(1, &i, size_of::<INPUT>() as i32); } }
     fn click(x: i32, y: i32) { let p = at(x, y); unsafe { move_to(p); nap(80); for f in [MOUSEEVENTF_LEFTDOWN, MOUSEEVENTF_LEFTUP] { let i = INPUT { r#type: INPUT_MOUSE, Anonymous: INPUT_0 { mi: MOUSEINPUT { dx: 0, dy: 0, mouseData: 0, dwFlags: f, time: 0, dwExtraInfo: 0 } } }; SendInput(1, &i, size_of::<INPUT>() as i32); nap(40); } } nap(350); }
+    /// A click on the page, once more if a slow machine showed it before it could be clicked.
+    fn press(x: i32, y: i32, what: &str, mut done: impl FnMut() -> bool) { for _ in 0..5 { if page().is_some() { click(x, y); } for _ in 0..120 { if done() { println!("{what}"); return; } nap(25); } } panic!("clicked in vain: {what}"); }
     fn keys(k: &[u16]) { let one = |v: u16, f| { let i = INPUT { r#type: INPUT_KEYBOARD, Anonymous: INPUT_0 { ki: KEYBDINPUT { wVk: v, wScan: 0, dwFlags: f, time: 0, dwExtraInfo: 0 } } }; unsafe { SendInput(1, &i, size_of::<INPUT>() as i32); } nap(30); }; for v in k { one(*v, 0); } for v in k.iter().rev() { one(*v, KEYEVENTF_KEYUP); } nap(300); }
     /// Is the desktop's owl there, at the pointer, while the page is open?
     fn owl(when: &str) -> bool { unsafe { let mut c = CURSORINFO { cbSize: size_of::<CURSORINFO>() as u32, ..std::mem::zeroed() }; GetCursorInfo(&mut c); let mut q = 0; windows_sys::Win32::UI::Shell::SHQueryUserNotificationState(&mut q); let h = FindWindowW(wide("OwlCursorLayer").as_ptr(), wide("Owl Cursor").as_ptr()); let there = IsWindowVisible(h) != 0; println!("{when}: owl there {there}, cursor flags {}, Windows says {q}", c.flags); there } }
@@ -60,7 +62,7 @@ mod desktop {
     fn everything_on_it_works() {
         let _desk = DESK.lock().unwrap_or_else(|e| e.into_inner()); let h = Home::new("");
         println!("the page was there after {:?}", open()); nap(1500); shoot("owl"); nap(300);
-        click(590, 150); h.soon("colour=Tawny"); click(810, 262); let size = || std::fs::read_to_string(h.1.join("OwlCursor/settings.txt")).unwrap_or_default().lines().find_map(|l| l.strip_prefix("size=").and_then(|s| s.strip_suffix('%')?.parse::<i32>().ok())); until("the size", 4, || size().is_some_and(|s| (180..200).contains(&s))); 
+        press(590, 150, "the owl is tawny", || h.has("colour=Tawny")); click(810, 262); let size = || std::fs::read_to_string(h.1.join("OwlCursor/settings.txt")).unwrap_or_default().lines().find_map(|l| l.strip_prefix("size=").and_then(|s| s.strip_suffix('%')?.parse::<i32>().ok())); until("the size", 4, || size().is_some_and(|s| (180..200).contains(&s))); 
         // The round control: a click on the ring, the arrow keys, and then the slider for the distance.
         click(524, 42); nap(300); shoot("behaviour"); click(438, 236); h.soon("side=90"); h.soon("distance=30"); keys(&[VK_RIGHT]); h.soon("side=95"); keys(&[VK_PRIOR]); h.soon("side=135"); click(700, 266); until("the distance", 4, || h.has("distance=100") || h.has("distance=95") || h.has("distance=105")); shoot("place");
         click(816, 345); h.soon("yarn=yes"); nap(600); shoot("tawny");
@@ -82,7 +84,7 @@ mod desktop {
     #[test]
     fn its_icon_follows_the_colour() {
         let _desk = DESK.lock().unwrap_or_else(|e| e.into_inner()); let both = |h: HWND, c: &str| [ICON_SMALL, ICON_BIG].iter().all(|w| worn(h, *w) == Some(c));
-        let h = Home::new("colour=Snowy\n"); open(); assert!(both(page().unwrap(), "Snowy"), "on opening"); nap(1500); click(590, 150); h.soon("colour=Tawny"); until("tawny icons on the page", 4, || both(page().unwrap(), "Tawny")); close(); open(); assert!(both(page().unwrap(), "Tawny"), "on opening again"); close(); drop(h);
+        let h = Home::new("colour=Snowy\n"); open(); assert!(both(page().unwrap(), "Snowy"), "on opening"); nap(1500); press(590, 150, "the owl is tawny", || h.has("colour=Tawny")); until("tawny icons on the page", 4, || both(page().unwrap(), "Tawny")); close(); open(); assert!(both(page().unwrap(), "Tawny"), "on opening again"); close(); drop(h);
         // The plain window has them too.
         let h = Home::new("colour=Snowy\nplain_settings=yes\n"); unsafe { PostMessageW(find("OwlCursorHost"), WM_APP + 2, 0, 0); } let w = || find("OwlCursorSettings"); until("the plain window", 10, || !w().is_null() && unsafe { IsWindowVisible(w()) } != 0); assert!(both(w(), "Snowy"), "on opening");
         unsafe { let list = GetDlgItem(w(), 10); SendMessageW(list, CB_SETCURSEL, 1, 0); SendMessageW(w(), WM_COMMAND, 10 | (CBN_SELCHANGE as usize) << 16, list as LPARAM); } until("tawny icons on the plain window", 4, || both(w(), "Tawny")); drop(h);

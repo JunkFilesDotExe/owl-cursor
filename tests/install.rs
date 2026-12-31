@@ -29,6 +29,8 @@ fn files(d: &Path) -> Vec<String> { let mut v = vec![]; for f in std::fs::read_d
 /// A press on the page, at a place on it.
 fn click(x: i32, y: i32) { unsafe { let mut p = POINT { x, y }; ClientToScreen(find("OwlCursorPage"), &mut p); let (w, h) = (GetSystemMetrics(SM_CXSCREEN), GetSystemMetrics(SM_CYSCREEN));
     for f in [MOUSEEVENTF_MOVE | MOUSEEVENTF_ABSOLUTE, MOUSEEVENTF_LEFTDOWN, MOUSEEVENTF_LEFTUP] { let i = INPUT { r#type: INPUT_MOUSE, Anonymous: INPUT_0 { mi: MOUSEINPUT { dx: (p.x * 65536 + 32768) / w, dy: (p.y * 65536 + 32768) / h, mouseData: 0, dwFlags: f, time: 0, dwExtraInfo: 0 } } }; SendInput(1, &i, size_of::<INPUT>() as i32); nap(120); } } }
+/// A click on the page, once more if a slow machine showed it before it could be clicked.
+fn press(x: i32, y: i32, what: &str, mut done: impl FnMut() -> bool) { for _ in 0..5 { if shown("OwlCursorPage") { click(x, y); } for _ in 0..120 { if done() { println!("{what}"); return; } nap(25); } } panic!("clicked in vain: {what}"); }
 /// A click on whatever else is open. From then on Windows keeps that in front.
 fn work_elsewhere() { unsafe { let (w, h) = (GetSystemMetrics(SM_CXSCREEN), GetSystemMetrics(SM_CYSCREEN)); for f in [MOUSEEVENTF_MOVE | MOUSEEVENTF_ABSOLUTE, MOUSEEVENTF_LEFTDOWN, MOUSEEVENTF_LEFTUP] { let i = INPUT { r#type: INPUT_MOUSE, Anonymous: INPUT_0 { mi: MOUSEINPUT { dx: 65535 * 7 / 10, dy: 65535 / 2, mouseData: 0, dwFlags: f, time: 0, dwExtraInfo: 0 } } }; SendInput(1, &i, size_of::<INPUT>() as i32); nap(60); } let mut b = [0u16; 64]; let n = GetClassNameW(GetForegroundWindow(), b.as_mut_ptr(), 64); println!("clicked on {} at {w}x{h}", String::from_utf16_lossy(&b[..n as usize])); } }
 /// The whole desktop.
@@ -73,15 +75,14 @@ fn introduces_itself_once() {
 #[test]
 fn introduces_itself_after_an_update() {
     let _desk = DESK.lock().unwrap_or_else(|e| e.into_inner()); let mut h = Home::new("greeted=yes\nlanguage=en\ncolour=snowy\nsize=120%\n"); h.start();
-    until("the settings open by themselves", 30, || shown("OwlCursorPage")); nap(1000); click(774, 92); until("just running is settled", 5, || h.has("settled=yes")); nap(500); shoot("just-run"); close("OwlCursorPage"); until("the sign", 30, || shown("OwlCursorSign")); until("it stands", 20, || h.has("shown_home=yes"));
+    until("the settings open by themselves", 30, || shown("OwlCursorPage")); nap(1000); press(774, 92, "just running is settled", || h.has("settled=yes")); nap(500); shoot("just-run"); close("OwlCursorPage"); until("the sign", 30, || shown("OwlCursorSign")); until("it stands", 20, || h.has("shown_home=yes"));
     assert!(h.has("colour=Snowy") && h.has("size=120%")); unsafe { PostMessageW(find("OwlCursorSign"), WM_LBUTTONUP, 0, 0); } until("a click opens the settings", 20, || settings_open()); close_settings(); nap(1500);
 }
 #[test]
 fn installs_and_leaves_without_a_trace() {
     let _desk = DESK.lock().unwrap_or_else(|e| e.into_inner()); let mut h = Home::new("greeted=yes\nlanguage=en\ncolour=tawny\nsettled=no\nshown_home=yes\n"); let me = Path::new(env!("CARGO_BIN_EXE_owl-cursor"));
     write(RUN, "OwlCursor", Some(&format!("\"{}\"", std::env::current_dir().unwrap().join(me).display()))); h.start(); nap(1000);
-    unsafe { PostMessageW(find("OwlCursorHost"), WM_APP + 2, 0, 0); } until("the settings", 30, || shown("OwlCursorPage")); nap(1000); click(774, 52);
-    until("the installed owl runs", 20, || program().is_some_and(|p| same(&p, &h.place()))); nap(1500);
+    unsafe { PostMessageW(find("OwlCursorHost"), WM_APP + 2, 0, 0); } until("the settings", 30, || shown("OwlCursorPage")); nap(1000); press(774, 52, "the installed owl runs", || program().is_some_and(|p| same(&p, &h.place()))); nap(1500);
     assert!(h.link().exists(), "no entry in the Start menu"); assert_eq!(read(LIST, "DisplayName").as_deref(), Some("Owl Cursor")); assert_eq!(read(LIST, "DisplayVersion").as_deref(), Some(env!("CARGO_PKG_VERSION")));
     let run = read(RUN, "OwlCursor").unwrap_or_default(); assert!(run.contains(r"Programs\Owl Cursor\owl-cursor.exe"), "{run}"); assert!(h.has("colour=Tawny") && h.has("settled=yes")); assert_eq!(std::fs::read(h.place()).unwrap(), std::fs::read(me).unwrap());
     // Asked and refused: nothing happens.
