@@ -165,7 +165,8 @@ fn tick() {
 }
 
 unsafe extern "system" fn layer_proc(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LRESULT {
-    match m { WM_NCHITTEST => HTTRANSPARENT as LRESULT, WM_MOUSEACTIVATE => MA_NOACTIVATE as LRESULT, _ => DefWindowProcW(h, m, w, l) }
+    // Not passing WM_WINDOWPOSCHANGED on saves two more messages for every move.
+    match m { WM_WINDOWPOSCHANGED => 0, WM_NCHITTEST => HTTRANSPARENT as LRESULT, WM_MOUSEACTIVATE => MA_NOACTIVATE as LRESULT, _ => DefWindowProcW(h, m, w, l) }
 }
 unsafe extern "system" fn host_proc(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LRESULT {
     let Some(a) = app() else { return DefWindowProcW(h, m, w, l) };
