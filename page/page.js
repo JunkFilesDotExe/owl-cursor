@@ -23,16 +23,19 @@ function build() {
   $("nav").replaceChildren(...W.tabs.map((t, i) => h("button", { role: "tab", textContent: t, onclick: () => { tab = i; show(); } })));
   swatches = [];
   const colours = h("div#colours", { role: "radiogroup", ariaLabel: W.colour }, ...W.colours.map((name, i) => {
-    const c = h("canvas"); swatches.push({ canvas: c, colour: () => i, k: .88, ground: 102 }); return h("button", { role: "radio", onclick: () => send("colour", i) }, c, name);
+    const c = h("canvas"); swatches.push({ canvas: c, colour: () => i, k: .95, ground: 113 }); return h("button", { role: "radio", onclick: () => send("colour", i) }, c, name);
   }));
   const size = h("input#size", { type: "range", min: 40, max: 200, step: 5, ariaLabel: W.size, oninput: e => send("size", e.target.value), onchange: () => send("save") });
   const far = h("input#distance", { type: "range", min: 0, max: 160, step: 5, ariaLabel: W.distance, oninput: e => { set.distance = +e.target.value; send("distance", set.distance); fill(); }, onchange: () => send("save") });
   const place = h("div.card#place", {}, dial(), h("div", {}, h("header", {}, h("b", {}, W.place), h("output#where")), h("p.note#place-note"), h("header", {}, h("b", {}, W.distance), h("output#far")), far));
   const lights = set.festive && set.holidays;
-  const owl = h("div.page", {},
+  const looks = h("div.page", {},
     h("div.card", {}, colours, h("div.size", {}, h("header", {}, h("b", {}, W.size), h("output")), size)),
+    h("div.card", {}, toggle("holidays", W.holidays, W.holidays_note)));
+  const behaviour = h("div.page", {},
+    h("div.card", {}, toggle("free", W.free, W.free_note)),
     place,
-    h("div.card", {}, toggle("yarn", lights ? W.lights : W.yarn, lights ? W.lights_note : W.yarn_note), toggle("hide", W.hide, W.hide_note), toggle("holidays", W.holidays, W.holidays_note)));
+    h("div.card", {}, toggle("yarn", lights ? W.lights : W.yarn, lights ? W.lights_note : W.yarn_note), toggle("hide", W.hide, W.hide_note)));
   const computer = h("div.page", {},
     h("div.card", {}, toggle("auto", W.auto), h("div.row", {}, h("div", {}, h("b", {}, W.language)), h("div.pick", { role: "radiogroup", ariaLabel: W.language }, ...W.languages.map((l, i) => h("button", { role: "radio", textContent: l, onclick: () => send("language", i) }))))),
     h("div.card", {}, ...W.key_names.map((name, i) => h("div.row", {}, h("div", {}, h("b", {}, name)), keyBox(i, name))), h("div.row#keys-note", {}, h("div.note.bad", {}, W.keys_taken))),
@@ -40,22 +43,22 @@ function build() {
   const drawing = h("div.page", {},
     h("div.card", {}, toggle("fast", W.fast, W.fast_note), toggle("smooth", W.smooth, W.smooth_note), toggle("card", W.card, W.card_note)),
     h("div.card#now", {}, h("b", {}, W.now), h("span#cost")));
-  $("#pages").replaceChildren(owl, computer, drawing); show();
+  $("#pages").replaceChildren(looks, behaviour, computer, drawing); show();
 }
 function show() {
   [...$("nav").children].forEach((b, i) => { b.ariaSelected = i === tab; b.tabIndex = i === tab ? 0 : -1; }); [...$("#pages").children].forEach((p, i) => p.hidden = i !== tab); $("#pages").scrollTop = 0;
 }
-$("nav").onkeydown = e => { const d = { ArrowRight: 1, ArrowLeft: -1 }[e.key]; if (d) { tab = (tab + d + 3) % 3; show(); $("nav").children[tab].focus(); } };
+$("nav").onkeydown = e => { const d = { ArrowRight: 1, ArrowLeft: -1 }[e.key]; if (d) { tab = (tab + d + 4) % 4; show(); $("nav").children[tab].focus(); } };
 
 function fill() {
   const root = document.documentElement; root.dataset.colour = set.colour; root.classList.toggle("festive", set.festive && set.holidays);
-  for (const id of ["yarn", "hide", "holidays", "auto", "check", "fast", "smooth", "card"]) $("#" + id).checked = set[id];
+  for (const id of ["free", "yarn", "hide", "holidays", "auto", "check", "fast", "smooth", "card"]) $("#" + id).checked = set[id];
   [...$("#colours").children].forEach((b, i) => b.ariaChecked = i === set.colour); [...$(".pick").children].forEach((b, i) => b.ariaChecked = i === set.choice);
   const s = $("#size"); if (document.activeElement !== s || !held) s.value = set.size; s.style.setProperty("--at", (s.value - 40) / 1.6 + "%"); $("output").textContent = (held ? s.value : set.size) + "%";
   const f = $("#distance"), d = $("#dial"), side = W.sides[Math.round(set.side / 45) % 8], where = set.distance ? side : W.on_arrow; f.value = set.distance; f.style.setProperty("--at", set.distance / 1.6 + "%"); $("#far").textContent = set.distance + " px"; $("#where").textContent = where;
   const a = set.side * Math.PI / 180, r = set.distance ? 41 : 0; $("#thumb").style.translate = `${Math.sin(a) * r}px ${-Math.cos(a) * r}px`; d.ariaValueNow = set.side; d.ariaValueText = where;
   // With the arrow hidden, the owl is the pointer and cannot stand beside it.
-  $("#place").classList.toggle("off", set.hide); f.disabled = set.hide; d.ariaDisabled = set.hide; d.tabIndex = set.hide ? -1 : 0; $("#place-note").textContent = set.hide ? W.place_off : W.place_hint; $("#place-note").hidden = !set.hide && !!set.distance;
+  $("#place").classList.toggle("off", set.hide); f.disabled = set.hide; d.ariaDisabled = set.hide; d.tabIndex = set.hide ? -1 : 0; $("#place-note").textContent = set.hide ? W.place_off : set.free ? W.place_free : W.place_hint; $("#place-note").hidden = !set.hide && !set.free && !!set.distance;
   document.querySelectorAll(".key").forEach((b, i) => { if (b.classList.contains("on")) return; b.replaceChildren(...keyNames(set.keys[i])); b.classList.toggle("empty", !set.keys[i]); b.nextSibling.hidden = !set.keys[i]; });
   $("#keys-note").hidden = !set.taken;
   $("#meet").hidden = !["ask", "failed"].includes(set.install); $("#meet p").textContent = set.install === "failed" ? W.failed : W.meet_note; $("#offer").hidden = set.install !== "offer";
@@ -128,7 +131,7 @@ function frame(t) {
   const c = stage.canvas.style; c.top = top + "px"; c.height = low - top + "px";
   paint(stage, dt, k, ground - top, set.colour, set.hat, festive);
   // The small ones need no more than thirty pictures a second.
-  if ((beat += dt) > .032) { if (tab === 0) for (const s of swatches) paint(s, beat, s.k, s.ground, s.colour(), 0, false); beat = 0; }
+  if ((beat += dt) > .032) { if (tab < 2) for (const s of swatches) paint(s, beat, s.k, s.ground, s.colour(), 0, false); beat = 0; }
   if (moved) moved--;
 }
 

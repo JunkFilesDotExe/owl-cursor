@@ -20,7 +20,7 @@ impl App {
     pub fn sign(&mut self) -> Option<&mut Sign> { self.news.as_mut()?.sign.as_mut() }
     fn flying(&self) -> bool { self.news.as_ref().is_some_and(|n| matches!(n.stage, Stage::Going(_) | Stage::Planting(_) | Stage::Fetching(_) | Stage::Lifting(_))) }
     /// The owl leaves the pointer for this, so the arrow has to be there meanwhile.
-    pub fn needs_arrow(&self) -> bool { self.flying() || self.perching() }
+    pub fn needs_arrow(&self) -> bool { self.flying() || self.perching() || self.is_free() }
     /// With the pointer on the sign, the owl waits on top of it instead of standing on the words.
     fn perching(&self) -> bool { self.news.as_ref().is_some_and(|n| n.sign.as_ref().is_some_and(|s| s.hot)) }
     pub fn hide_sign(&mut self) { if let Some(s) = self.sign() { s.hide(); } }
