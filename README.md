@@ -1,3 +1,5 @@
+<img src="docs/icon.png" width="128" alt="The owl">
+
 # Owl Cursor
 
 A small owl that lives on your mouse pointer. For Windows 10 and 11.
