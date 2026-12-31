@@ -51,6 +51,9 @@ channels! {
     HAT    = 30.0, 1.00,  0.0, 4000.0; // which one: 0 none, 1 for winter, 2 for a party
     SLIP   = 9.0,  0.45,  0.0, 40.0;   // the hat: 0 straight, 1 over one eye
     FLOP   = 10.0, 0.22,  0.0, 25.0;   // loose: the end of the winter hat, + = away from its side
+    BOARD  = 12.0, 0.55,  0.0, 150.0;  // a sign held up: 0 put away, 1 in the right wing, -1 in the left
+    SAYS   = 30.0, 1.00,  0.0, 4000.0; // the number on it
+    HORN   = 16.0, 0.60,  0.0, 60.0;   // a party horn: 0 none, 1 in the beak, 2 blown
     SIZE   = 13.0, 0.75,  1.0, 130.0;
 }
 

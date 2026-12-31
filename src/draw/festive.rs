@@ -1,4 +1,4 @@
-//! What the owl wears around New Year.
+//! What the owl wears, holds and lets off around New Year.
 use super::*;
 use std::f32::consts::{PI, TAU};
 
@@ -50,4 +50,74 @@ pub(super) fn hat(x: &[f32; N], head: &Ellipsoid, z: f32, near_tuft: Option<(f32
         parts.push(Part { z: z + 0.08, solids: vec![(Solid::Skin(vec![upper, t]), p.head)], marks: vec![], rim: Some(p.rim), over: None });
         parts.push(Part { z: z + 0.09, solids: vec![(Solid::Skin(vec![b, t]), p.head)], marks: vec![], rim: None, over: None });
     } }
+}
+
+/// A digit as one stroke, in a box one wide and 1.6 high.
+fn digit(n: u32) -> Vec<P2> {
+    let oval = |cx: f32, cy: f32, rx: f32, ry: f32, from: f32, turn: f32| (0..=14).map(move |i| { let (s, c) = (from + turn * i as f32 / 14.0 * TAU).sin_cos(); (cx + rx * s, cy + ry * c) });
+    let six = || [(0.80f32, 1.58f32), (0.36, 1.22), (0.10, 0.82)].into_iter().chain(oval(0.5, 0.47, 0.47, 0.47, -1.35, -1.0));
+    match n {
+        0 => oval(0.5, 0.8, 0.48, 0.8, 0.0, 1.0).collect(),
+        1 => vec![(0.18, 1.22), (0.58, 1.6), (0.58, 0.0)],
+        2 => vec![(0.05, 1.18), (0.16, 1.44), (0.48, 1.6), (0.82, 1.46), (0.94, 1.14), (0.80, 0.80), (0.02, 0.0), (1.0, 0.0)],
+        3 => vec![(0.06, 1.42), (0.45, 1.6), (0.84, 1.42), (0.86, 1.08), (0.42, 0.87), (0.84, 0.70), (0.97, 0.38), (0.78, 0.09), (0.44, 0.0), (0.02, 0.20)],
+        4 => vec![(0.76, 0.0), (0.76, 1.6), (0.0, 0.48), (1.02, 0.48)],
+        5 => vec![(0.92, 1.6), (0.18, 1.6), (0.08, 0.88), (0.50, 1.02), (0.86, 0.84), (0.97, 0.48), (0.80, 0.12), (0.44, 0.0), (0.02, 0.18)],
+        6 => six().collect(),
+        7 => vec![(0.0, 1.6), (1.0, 1.6), (0.38, 0.0)],
+        8 => oval(0.5, 1.21, 0.38, 0.39, PI, 1.0).chain(oval(0.5, 0.41, 0.48, 0.41, 0.0, 1.0)).collect(),
+        _ => six().map(|(x, y)| (1.0 - x, 1.6 - y)).collect(),
+    }
+}
+
+/// The sign with the countdown or the new year on it, on a stick in the owl's wing.
+pub(super) fn board(x: &[f32; N], s: f32, hand: V3, z: f32, parts: &mut Vec<Part>) {
+    let up = (x[BOARD] * s).min(1.25); let says = x[SAYS].max(0.0) as u32; let digits: Vec<u32> = says.to_string().bytes().map(|b| (b - b'0') as u32).collect(); let n = digits.len() as f32;
+    let big = lerp(13.0, 19.0, smooth(3.0 - n)); let gap = big * 0.42; let (w, h) = ((n * big + (n - 1.0) * gap) * 0.5 + 9.0, big * 0.8 + 7.5);
+    // It comes up from the wing, and leans with the body.
+    let (sn, cs) = (s * 0.07 - x[ROLL] * 0.6).sin_cos(); let foot = (hand.x, hand.y - 5.0); let tall = 17.0 + h; let k = up.max(0.05);
+    let at = |a: f32, b: f32| { let (a, b) = (a * k + s * w * 0.35 * k, 5.0 + (tall + b) * k); (foot.0 + a * cs + b * sn, foot.1 + b * cs - a * sn) };
+    let ball = |p: P2, r: f32| (v3(p.0, p.1, z), r); let (rim, wood, stick) = (Some(0x5b3a1e), 0xf6dfae, 0xb07a45); let c = 6.0;
+    parts.push(Part { z, solids: vec![(Solid::Skin(vec![ball(foot, 2.3), ball(at(-s * w * 0.35, 0.0), 2.3)]), stick)], marks: vec![], rim, over: None });
+    let plank = [(-1.0, -1.0), (1.0, -1.0), (1.0, 1.0), (-1.0, 1.0)].map(|(a, b)| ball(at(a * (w - c), b * (h - c)), c * k)).to_vec();
+    let ink = if n < 2.5 && says < 4 { 0xe8590c } else { 0x5b3a1e };
+    let marks = digits.iter().enumerate().map(|(i, d)| { let left = -w + 9.0 + i as f32 * (big + gap); Mark::Line(digit(*d).iter().map(|(a, b)| at(left + a * big, (b - 0.8) * big)).collect(), big * 0.26 * k, ink) }).collect();
+    parts.push(Part { z: z + 0.1, solids: vec![(Solid::Hull(plank), wood)], marks, rim, over: None });
+}
+
+/// A paper horn that rolls out when it is blown.
+pub(super) fn horn(x: &[f32; N], mouth: V3, hm: M3, z: f32, parts: &mut Vec<Part>) {
+    let (k, out) = (x[HORN].clamp(0.0, 1.0), (x[HORN] - 1.0).clamp(0.0, 1.15)); let along = (hm * v3(0., 0.10, 1.0)).unit();
+    let from = mouth - along * 2.0; let stem = from + along * (9.0 * k); let end = stem + along * (34.0 * out); let z = if along.z > -0.1 { z + 1.0 } else { z - 40.0 };
+    let flat = |p: V3| (p.x, p.y); let (dx, dy) = (along.x, along.y); let l = dx.hypot(dy).max(0.05); let across = (-dy / l, dx / l);
+    let mut marks = vec![];
+    for i in 0..6 { let t = (i as f32 + 0.5) / 6.0; if out > 0.15 { let c = flat(stem.lerp(end, t)); marks.push(Mark::Line(vec![(c.0 - across.0 * 1.6, c.1 - across.1 * 1.6), (c.0 + across.0 * 1.6, c.1 + across.1 * 1.6)], 2.6 * out.min(1.0), if i % 2 == 0 { YELLOW } else { TEAL })); } }
+    // What has not rolled out yet is a curl at the end.
+    let r = 5.2 * (1.0 - out * 0.72).max(0.0) * k; let side = if dx < 0.0 { -1.0 } else { 1.0 }; let mid = (end.x + across.0 * r * side, end.y + across.1 * r * side);
+    parts.push(Part { z, solids: vec![(Solid::Skin(vec![(from, 1.6 * k), (stem, 2.0 * k)]), YELLOW)], marks: vec![], rim: Some(0x8a5a10), over: None });
+    let curl: Vec<P2> = (0..18).map(|i| { let t = i as f32 / 17.0; let a = t * 10.0; let q = r * (0.80 - 0.62 * t); (mid.0 + q * a.cos(), mid.1 + q * a.sin()) }).collect();
+    let mut solids = vec![(Solid::Skin(vec![(stem, 2.0 * k), (end, 3.0 * k)]), PINK)]; if r > 1.8 { solids.push((Solid::Skin(vec![(v3(mid.0, mid.1, z), r), (v3(mid.0, mid.1, z), r)]), PINK)); marks.push(Mark::Line(curl, 1.0, 0xfff0f4)); }
+    parts.push(Part { z: z + 0.1, solids, marks, rim: Some(0xa82f58), over: None });
+}
+
+/// Rockets, sparks and confetti. False if it is something else.
+pub(super) fn bit(cv: &mut Pen, b: &Particle, outline: u32) -> bool {
+    match b.kind {
+        Bit::Rocket => {
+            let l = b.vx.hypot(b.vy).max(1.0); let (dx, dy) = (b.vx / l, b.vy / l); let back = |d: f32| (b.x - dx * d, b.y - dy * d); let on = smooth(b.age * 14.0);
+            cv.line(&[back(7.0), back(7.0 + 17.0 * on)], 2.2, 0xffb42e); cv.line(&[back(7.0), back(7.0 + 8.0 * on)], 3.4, 0xff7a1a);
+            cv.line(&[(b.x, b.y), back(7.0)], 6.4, outline); cv.line(&[(b.x, b.y), back(7.0)], 3.8, RED);
+        }
+        Bit::Spark(rgb) => {
+            let k = ((b.life - b.age) * 2.8).clamp(0.0, 1.0); if k < 0.05 { return true; } let tail = 0.10 * smooth(b.age * 5.0 + 0.2);
+            cv.line(&[(b.x, b.y), (b.x - b.vx * tail, b.y - b.vy * tail)], 4.6 * k, rgb);
+        }
+        Bit::Confetti(rgb) => {
+            // A piece of paper turning over: its width comes and goes.
+            let k = ((b.life - b.age) * 4.0).clamp(0.0, 1.0) * smooth(b.age * 9.0 + 0.2); if k < 0.05 { return true; } let (s, c) = b.rot.sin_cos(); let (w, h) = (3.2 * k, 2.1 * k * (0.35 + 0.65 * (b.rot * 1.7).cos().abs()));
+            cv.fill(&[(-w, -h), (w, -h), (w, h), (-w, h)].map(|(x, y)| (b.x + x * c - y * s, b.y + x * s + y * c)), rgb);
+        }
+        _ => return false,
+    }
+    true
 }

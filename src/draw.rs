@@ -32,6 +32,9 @@ impl Theme {
 /// How far the owl can stretch from its feet in any pose, in owl units: sideways, up, down.
 pub const REACH: (f32, f32, f32) = (112.0, 150.0, 58.0);
 
+/// And while there is something to celebrate: room for the fireworks.
+pub const WIDE_REACH: (f32, f32, f32) = (200.0, 270.0, 58.0);
+
 pub const TILT: f32 = 0.30; // we look slightly down on the owl
 fn cam(p: V3) -> V3 { let (s, c) = TILT.sin_cos(); v3(p.x, p.y * c - p.z * s, p.z * c + p.y * s) }
 fn cam_m(m: M3) -> M3 { M3::rx(TILT) * m }
@@ -262,9 +265,13 @@ const RIM: f32 = 1.25;
 
 /// Things that float around the owl. Position is in owl units, y up, from the feet.
 #[derive(Clone, Copy)]
-pub enum Bit { Zed, Feather, Heart, Pellet }
+pub enum Bit { Zed, Feather, Heart, Pellet, Rocket, Spark(u32), Confetti(u32) }
 #[derive(Clone, Copy)]
 pub struct Particle { pub kind: Bit, pub x: f32, pub y: f32, pub vx: f32, pub vy: f32, pub rot: f32, pub age: f32, pub life: f32 }
+impl Particle {
+    /// How low this piece of confetti falls, round the owl's feet. It depends on nothing that changes while it falls.
+    pub(crate) fn floor(&self) -> f32 { (self.life * 977.0).fract() * 17.0 - 11.0 }
+}
 
 pub struct Canvas<'a> { pub px: &'a mut Pixmap, pub ox: f32, pub oy: f32, pub k: f32, pub alpha: f32 }
 impl Canvas<'_> {
@@ -475,6 +482,7 @@ fn draw(room: &mut Room, cv: &mut Pen, x: &[f32; N], theme: Theme, bits: &[Parti
         // joints: folded -> spread
         let elbow = (sh + v3(s * 5.0, -9.0, 0.0)).lerp(sh + e1 * 17.0 + back * -1.0, o);
         let wrist = (sh + v3(s * 5.5, -8.0, 3.0)).lerp(sh + e1 * 33.0 + back * -4.0, o);
+        if s * x[BOARD] > 0.05 { let hand = wrist + e1 * (9.0 * o); festive::board(x, s, cam(body_at(hand)), hc.z.max(body.c.z) + 14.0, &mut parts); }
         let down = v3(s * -0.10, -1.0, -0.22);
         let mut solids = vec![];
         let mut feather = |root: V3, dir: V3, len: f32, w: f32, i: usize| {
@@ -585,6 +593,7 @@ fn draw(room: &mut Room, cv: &mut Pen, x: &[f32; N], theme: Theme, bits: &[Parti
         let z = head.c.z.max(body.c.z) + 12.0;
         parts.push(Part { z, solids, marks, rim: Some(p.rim), over: None });
         festive::hat(x, &head, z, near_tuft, &p, &mut parts);
+        if x[HORN] > 0.05 { festive::horn(x, beak_tip, hm, z, &mut parts); }
     }
 
     parts.sort_by(|a, b| a.z.total_cmp(&b.z));
@@ -597,6 +606,8 @@ fn draw(room: &mut Room, cv: &mut Pen, x: &[f32; N], theme: Theme, bits: &[Parti
         for part in parts.iter().filter(|p| p.over.is_none()) { for (s, _) in &part.solids { cv.solid(s, grow); } }
         cv.oy -= drop * cv.k;
         cv.paint(rgb, a, &May::Everywhere);
+        // The fireworks are behind the owl, though not behind its shadow, which has to come first.
+        if a < 1.0 { for b in bits.iter().filter(|b| matches!(b.kind, Bit::Rocket | Bit::Spark(_))) { festive::bit(cv, b, p.outline); } }
     }
     if !listing { relief.of(&body, cv, None); }
     for part in &parts {
@@ -626,13 +637,14 @@ fn draw(room: &mut Room, cv: &mut Pen, x: &[f32; N], theme: Theme, bits: &[Parti
         for m in &part.marks { match m { Mark::Fill(d, c) => cv.fill(d, *c), Mark::Line(d, w, c) => cv.line(d, *w, *c) } }
     }
 
-    for b in bits {
+    for b in bits.iter().filter(|b| !matches!(b.kind, Bit::Rocket | Bit::Spark(_))) {
         // Pop in, and shrink away at the end (fading would show the outline through the fill).
         let g = smooth(b.age * 7.0) * smooth((b.life - b.age) * 4.0);
-        if g < 0.05 { continue; }
+        if festive::bit(cv, b, p.outline) || g < 0.05 { continue; }
         let (s, c) = b.rot.sin_cos();
         let tr = |q: P2, k: f32| (b.x + (q.0 * c - q.1 * s) * k, b.y + (q.0 * s + q.1 * c) * k);
         match b.kind {
+            Bit::Rocket | Bit::Spark(_) | Bit::Confetti(_) => {}
             Bit::Zed => {
                 let k = (0.7 + 0.6 * b.age / b.life) * g;
                 let z: Vec<P2> = [(-5., 5.), (5., 5.), (-5., -5.), (5., -5.)].iter().map(|q| tr(*q, k)).collect();
