@@ -31,14 +31,16 @@ impl Settings {
                 _ => {}
             }
         }
+        // What a pretended update left behind is no news, neither to the next try nor to the real thing.
+        if cfg!(feature = "pretend-update") { (s.update_found, s.update_shown, s.update_letter) = (None, None, 0); }
         s
     }
     pub fn text(&self) -> String {
         let yn = |b| if b { "yes" } else { "no" };
         let size = SIZES.iter().find(|t| (t.1 - self.scale).abs() < 0.004).map_or(format!("{:.0}%", self.scale * 100.0), |t| t.0.into());
-        let ver = |v: Option<Version>| v.map_or(String::new(), |v| v.to_string());
+        let real = !cfg!(feature = "pretend-update"); let ver = |v: Option<Version>| v.map_or(String::new(), |v| v.to_string());
         format!("colour={}\r\nsize={}\r\nhide_arrow={}\r\nyarn={}\r\ngreeted={}\r\nlanguage={}\r\nhigh_performance={}\r\nfull_rate_at_rest={}\r\ngraphics_card={}\r\n{}={}\r\n{}={}\r\ncheck_for_updates={}\r\nupdate_checked={}\r\nupdate_found={}\r\nupdate_shown={}\r\nupdate_letter={}\r\n",
-            THEMES[self.theme].0, size, yn(self.hide_arrow), yn(self.yarn), yn(self.greeted), CHOICES[self.lang].0, yn(self.fast), yn(self.smooth), yn(self.card), KEYS[0], self.keys[0], KEYS[1], self.keys[1], yn(self.check_updates), self.update_checked, ver(self.update_found), ver(self.update_shown), self.update_letter)
+            THEMES[self.theme].0, size, yn(self.hide_arrow), yn(self.yarn), yn(self.greeted), CHOICES[self.lang].0, yn(self.fast), yn(self.smooth), yn(self.card), KEYS[0], self.keys[0], KEYS[1], self.keys[1], yn(self.check_updates), self.update_checked, ver(self.update_found.filter(|_| real)), ver(self.update_shown.filter(|_| real)), if real { self.update_letter } else { 0 })
     }
 }
 pub fn write(text: &str) {
