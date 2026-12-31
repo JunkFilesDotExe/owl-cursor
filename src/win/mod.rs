@@ -207,7 +207,6 @@ unsafe extern "system" fn host_proc(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LR
         WM_TRAY => if matches!(l as u32, WM_RBUTTONUP | WM_LBUTTONUP | WM_CONTEXTMENU) { a.open_menu(); },
         WM_HELLO => { a.paused = false; a.owl.play(owl::Trick::Hoot); a.open_panel(); }
         updater::WM_NEWS => a.hear_news(),
-        #[cfg(feature = "pretend-holidays")] WM_COMMAND => a.chosen(w), // for tests/install.rs
         WM_DISPLAYCHANGE => a.replant(),
         WM_HOTKEY => a.key_pressed(w),
         WM_ENDSESSION => if w != 0 { arrow::restore_if_hidden(); },
