@@ -21,7 +21,9 @@ impl Holiday {
 }
 impl App {
     /// Is there a scene, or will there be one within half a minute? Nothing else should start then.
-    pub fn party_is_on(&self) -> bool { self.owl.act().is_some() || (self.set.holidays && matches!(self.holiday.now().later(30.0).cue(self.set.celebrated), Cue::Count(_) | Cue::Midnight(_) | Cue::Missed(_))) }
+    pub fn party_is_on(&self) -> bool {
+        self.owl.act().is_some() || (self.set.holidays && match self.holiday.now().later(30.0).cue(self.set.celebrated) { Cue::Count(_) | Cue::Midnight(_) => true, Cue::Missed(_) => !self.introducing(), _ => false }) // the other way round, both would wait for ever
+    }
     /// Once a frame, before the owl moves. This is not reached while a full-screen program runs or the owl is paused, so
     /// whatever falls into that time counts as missed.
     pub unsafe fn celebrate(&mut self) {
