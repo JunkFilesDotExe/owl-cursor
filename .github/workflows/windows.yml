@@ -21,3 +21,6 @@ jobs:
       - run: cargo test --release --test picture -- --nocapture
       - run: cargo test --release --test compare -- --nocapture
         env: { OWL_14: "${{ github.workspace }}\\experiments\\wgpu-tauri\\owl14.exe", OWL_15: "${{ github.workspace }}\\experiments\\wgpu-tauri\\owl15.exe" }
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: owl-tauri, path: experiments/wgpu-tauri/target/release/owl-tauri.exe }
