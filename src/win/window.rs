@@ -16,7 +16,7 @@ const TBM_GETPOS: u32 = WM_USER; // missing from windows-sys
 const COLOUR: i32 = 10; const SIZE_BAR: i32 = 11; const LANGUAGE: i32 = 12; const FAST: i32 = 13; const YARN: i32 = 14; const HIDE: i32 = 15; const AUTO: i32 = 16; const CARD: i32 = 17; const SMOOTH: i32 = 18; const CHECK: i32 = 19; const HOLIDAYS: i32 = 32; const CHECK_NOTE: i32 = 33; const CHECK_NOW: i32 = 34;
 const KEY: i32 = 20; const DISTANCE: i32 = 40; const SIDE: i32 = 41; const NOTE: i32 = 30; const COST: i32 = 31;
 /// Layout, in units of 1/96 inch.
-const STRIP: i32 = 190; const WIDE: i32 = 560; const TALL: i32 = 736;
+const STRIP: i32 = 190; const WIDE: i32 = 560; const TALL: i32 = 684;
 
 pub struct Panel { pub hwnd: HWND, dpi: i32, fonts: [HFONT; 2], look: (f32, f32), born: Instant, focus: HWND, pix: Pixmap, dc: HDC, bmp: HBITMAP, bits: *mut u8, pose: [f32; N], drawn: Option<Look>, on_card: bool, list: owl::shapes::Shapes }
 impl Drop for Panel { fn drop(&mut self) { unsafe { for f in self.fonts { DeleteObject(f); } DeleteDC(self.dc); if !self.bmp.is_null() { DeleteObject(self.bmp); } } } }
@@ -139,30 +139,30 @@ impl App {
         let bar = put(TRACKBAR_CLASSW, words.size, WS_TABSTOP | TBS_NOTICKS | TBS_HORZ, (x2 - 6, y, w2 - 40, 28), SIZE_BAR, false);
         SendMessageW(bar, TBM_SETRANGE, 0, (8 | 40 << 16) as LPARAM); // 40% to 200%, in steps of 5%
         SendMessageW(bar, TBM_SETPAGESIZE, 0, 4); SendMessageW(bar, WM_CHANGEUISTATE, 1 | 1 << 16, 0); // no dotted frame
-        y += 34;
+        y += 30;
         for (i, name, most) in [(DISTANCE, words.distance, FARTHEST as i32 / 5), (SIDE, words.side, 23)] {
             put(label.as_ptr(), name, 0, (x, y + 4, 112, 20), -1, false); put(label.as_ptr(), "", 0, (x2 + w2 - 82, y + 4, 82, 20), i + 100, false);
             let bar = put(TRACKBAR_CLASSW, name, WS_TABSTOP | TBS_NOTICKS | TBS_HORZ, (x2 - 6, y, w2 - 82, 28), i, false);
-            SendMessageW(bar, TBM_SETRANGE, 0, (most << 16) as LPARAM); SendMessageW(bar, TBM_SETPAGESIZE, 0, 3); SendMessageW(bar, WM_CHANGEUISTATE, 1 | 1 << 16, 0); y += 34;
+            SendMessageW(bar, TBM_SETRANGE, 0, (most << 16) as LPARAM); SendMessageW(bar, TBM_SETPAGESIZE, 0, 3); SendMessageW(bar, WM_CHANGEUISTATE, 1 | 1 << 16, 0); y += 30;
         }
-        y += 8;
+        y += 6;
         let check = WS_TABSTOP | BS_AUTOCHECKBOX as u32;
         put(button.as_ptr(), words.fast, check, (x, y, w, 20), FAST, false);
-        put(label.as_ptr(), words.fast_note, 0, (x + 17, y + 21, w - 17, 34), NOTE, false); y += 60;
+        put(label.as_ptr(), words.fast_note, 0, (x + 17, y + 21, w - 17, 34), NOTE, false); y += 56;
         put(button.as_ptr(), words.smooth, check, (x, y, w, 20), SMOOTH, false);
-        put(label.as_ptr(), words.smooth_note, 0, (x + 17, y + 21, w - 17, 34), NOTE, false); y += 60;
+        put(label.as_ptr(), words.smooth_note, 0, (x + 17, y + 21, w - 17, 34), NOTE, false); y += 56;
         put(button.as_ptr(), words.card, check, (x, y, w, 20), CARD, false);
-        put(label.as_ptr(), "", 0x80 /* a card may have an & in its name */, (x + 17, y + 21, w - 17, 34), COST, false); y += 64;
-        for (i, name) in [(YARN, words.yarn), (HIDE, words.hide_arrow), (AUTO, words.autostart)] { put(button.as_ptr(), name, check, (x, y, w, 20), i, false); y += 26; }
-        put(button.as_ptr(), words.holidays, check, (x, y, w, 20), HOLIDAYS, false); put(label.as_ptr(), words.holidays_note, 0, (x + 17, y + 21, w - 17, 18), NOTE, false); y += 46;
-        put(button.as_ptr(), words.check, check, (x, y, w - 96, 20), CHECK, false); put(label.as_ptr(), words.check_note, 0, (x + 17, y + 21, w - 17, 18), CHECK_NOTE, false); put(button.as_ptr(), words.check_now, WS_TABSTOP | BS_PUSHBUTTON as u32, (x + w - 88, y - 4, 88, 24), CHECK_NOW, false); y += 46;
-        y += 14;
+        put(label.as_ptr(), "", 0x80 /* a card may have an & in its name */, (x + 17, y + 21, w - 17, 34), COST, false); y += 58;
+        for (i, name) in [(YARN, words.yarn), (HIDE, words.hide_arrow), (AUTO, words.autostart)] { put(button.as_ptr(), name, check, (x, y, w, 20), i, false); y += 24; }
+        put(button.as_ptr(), words.holidays, check, (x, y, w, 20), HOLIDAYS, false); put(label.as_ptr(), words.holidays_note, 0, (x + 17, y + 21, w - 17, 18), NOTE, false); y += 43;
+        put(button.as_ptr(), words.check, check, (x, y, w - 96, 20), CHECK, false); put(label.as_ptr(), words.check_note, 0, (x + 17, y + 21, w - 17, 18), CHECK_NOTE, false); put(button.as_ptr(), words.check_now, WS_TABSTOP | BS_PUSHBUTTON as u32, (x + w - 88, y - 4, 88, 24), CHECK_NOW, false); y += 43;
+        y += 6;
         put(label.as_ptr(), words.keys, 0, (x, y, w, 20), -1, true); y += 26;
         for (i, name) in words.key_names.iter().enumerate() {
             put(label.as_ptr(), name, 0, (x, y + 3, 116, 20), -1, false);
             let k = put(HOTKEY_CLASSW, name, WS_TABSTOP | WS_BORDER, (x2, y, w2, 23), KEY + i as i32, false);
             // A letter alone, or with Shift, would be taken away from ordinary typing: add Ctrl and Alt to those.
-            SendMessageW(k, HKM_SETRULES, (HKCOMB_NONE | HKCOMB_S) as usize, (HOTKEYF_CONTROL | HOTKEYF_ALT) as LPARAM); y += 30;
+            SendMessageW(k, HKM_SETRULES, (HKCOMB_NONE | HKCOMB_S) as usize, (HOTKEYF_CONTROL | HOTKEYF_ALT) as LPARAM); y += 28;
         }
         put(label.as_ptr(), words.keys_note, 0, (x, y + 2, w - 92, 48), NOTE, false);
         put(button.as_ptr(), words.close, WS_TABSTOP | BS_PUSHBUTTON as u32, (x + w - 82, TALL - 44, 82, 26), IDCANCEL, false);
