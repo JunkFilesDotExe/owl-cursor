@@ -175,7 +175,7 @@ fn leaves_out_only_frames_that_look_the_same() {
             if part == 1 { i.x = 500. + ((t - 12.0) * 2.0).sin() * 200.; }
             if part == 2 && n % 360 == 0 { o.play(TRICKS[n / 360 % TRICKS.len()].1); }
             o.update(1.0 / 240.0, &i);
-            let look = Look { pose: *o.pose(), at: (o.x, o.y), k: k * o.rig.x[SIZE], theme: Theme::Tawny, marker: None, bits: !o.bits.is_empty() };
+            let look = Look { pose: *o.pose(), at: (o.x, o.y), k: k * o.rig.x[SIZE], theme: Theme::Tawny, marker: None, solid: 255, bits: !o.bits.is_empty() };
             let same = last.as_ref().is_some_and(|l| l.same(&look)); tally[part].1 += 1;
             if !same { tally[part].0 += 1; }
             list_owl(&mut now, (900, 900), (400. + o.x - 500., 500. + o.y - 500., look.k), &look.pose, look.theme, &o.bits, None);

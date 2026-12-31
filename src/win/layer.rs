@@ -46,12 +46,13 @@ impl Layer {
         true
     }
     /// Show the canvas. False if Windows would not take it.
-    pub fn present(&mut self, x: i32, y: i32) -> bool {
+    pub fn present(&mut self, x: i32, y: i32) -> bool { self.present_faintly(x, y, 255) }
+    pub fn present_faintly(&mut self, x: i32, y: i32, solid: u8) -> bool {
         copy_bgra(&self.pix, self.bits);
         unsafe {
             let (dst, src) = (POINT { x, y }, POINT { x: 0, y: 0 });
             let size = SIZE { cx: self.pix.width() as i32, cy: self.pix.height() as i32 };
-            let blend = BLENDFUNCTION { BlendOp: AC_SRC_OVER as u8, BlendFlags: 0, SourceConstantAlpha: 255, AlphaFormat: AC_SRC_ALPHA as u8 };
+            let blend = BLENDFUNCTION { BlendOp: AC_SRC_OVER as u8, BlendFlags: 0, SourceConstantAlpha: solid, AlphaFormat: AC_SRC_ALPHA as u8 };
             if UpdateLayeredWindow(self.hwnd, null_mut(), &dst, &size, self.dc, &src, 0, &blend, ULW_ALPHA) == 0 { return false; }
             if !self.shown { ShowWindow(self.hwnd, SW_SHOWNOACTIVATE); self.shown = true; }
         }

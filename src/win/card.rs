@@ -14,7 +14,7 @@ pub const CLASS: &str = "OwlCursorCard";
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum State { Off, Starting, On, None, Lost }
 pub struct Card { pub state: State, on: Option<On>, coming: Option<Receiver<Result<Gpu, ()>>>, again: Instant, losses: u32, software: bool, lose_after: Option<u32>, pub list: Shapes }
-struct On { extra: Option<(HWND, Sheet)>, sheet: Sheet, gpu: Gpu, hwnd: HWND, shown: bool, frames: u32, at: (i32, i32, u32, u32) }
+struct On { extra: Option<(HWND, Sheet)>, sheet: Sheet, gpu: Gpu, hwnd: HWND, shown: bool, solid: u8, frames: u32, at: (i32, i32, u32, u32) }
 impl Drop for On { fn drop(&mut self) { unsafe { DestroyWindow(self.hwnd); } } }
 
 impl Card {
@@ -59,11 +59,12 @@ impl Card {
     fn fail(&mut self) { self.on = None; self.losses += 1; self.state = State::Lost; self.again = Instant::now() + Duration::from_secs(5); }
 
     /// Put `list` on the screen. False if the card would not: then the processor has to draw this frame.
-    pub fn present(&mut self, x: i32, y: i32, w: u32, h: u32, timed: bool) -> bool {
+    pub fn present(&mut self, x: i32, y: i32, w: u32, h: u32, solid: u8, timed: bool) -> bool {
         let Some(o) = &mut self.on else { return false }; o.frames += 1; o.gpu.timed = timed;
         let pretend = self.lose_after == Some(o.frames);
         if pretend || o.sheet.show(&mut o.gpu, w, h, &self.list).is_err() { self.fail(); return false; }
         if o.frames == 3000 { self.losses = 0; } // it has been fine for a while
+        if o.solid != solid { o.solid = solid; unsafe { SetLayeredWindowAttributes(o.hwnd, 0, solid, LWA_ALPHA); } }
         if o.at != (x, y, w, h) {
             let keep = if (o.at.2, o.at.3) == (w, h) { SWP_NOSIZE } else { 0 }; o.at = (x, y, w, h);
             unsafe { SetWindowPos(o.hwnd, null_mut(), x, y, w as i32, h as i32, keep | SWP_NOZORDER | SWP_NOACTIVATE | SWP_NOREDRAW | SWP_NOCOPYBITS | SWP_NOOWNERZORDER | SWP_NOSENDCHANGING); }
@@ -78,7 +79,7 @@ impl On {
         let hwnd = CreateWindowExW(ex, wide(CLASS).as_ptr(), wide("Owl Cursor").as_ptr(), WS_POPUP, 0, 0, w as i32, h as i32, null_mut(), null_mut(), inst, null_mut());
         if hwnd.is_null() { return None; }
         SetLayeredWindowAttributes(hwnd, 0, 255, LWA_ALPHA);
-        match Sheet::new(&gpu, hwnd as isize, w, h) { Ok(sheet) => Some(On { extra: None, sheet, gpu, hwnd, shown: false, frames: 0, at: (0, 0, w, h) }), Err(_) => { DestroyWindow(hwnd); None } }
+        match Sheet::new(&gpu, hwnd as isize, w, h) { Ok(sheet) => Some(On { extra: None, sheet, gpu, hwnd, shown: false, solid: 255, frames: 0, at: (0, 0, w, h) }), Err(_) => { DestroyWindow(hwnd); None } }
     }
 }
 
