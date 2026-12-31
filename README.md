@@ -37,11 +37,12 @@ Right-click the owl's icon near the clock for:
 - **Language:** follows Windows, or pick English or Russian
 - **Settings:** all of this in one window with an owl to play with, plus any size from 40% to 200%, full frame rate even when the owl rests or sleeps, shortcuts for pausing and for a trick, and drawing with the graphics card
 - **Where the owl stands**, in the settings: on the arrow, or beside it so that you see what you point at. Drag the small owl around the circle to choose the side, and set the distance. The owl walks and flies around that space, and goes to the other side where the screen ends
+- **Free owl**, in the settings: it leaves the arrow alone and lives on your desktop. With nothing open it walks around, chases its ball of yarn and naps in a corner. Otherwise it sits on your windows or on the taskbar, stays off what you are working on and flies away when its window moves. Click it to play, stroke it, or call it over with a shortcut or from its menu
 - **Pause** and **Quit**
 
 Can't find the icon? Start `owl-cursor.exe` again and the settings open.
 
-Every click goes through the owl to whatever is under it. The owl steps aside for full-screen games. It cannot tell what you type: it only sees the time of the latest input, never which key, and stores none of it. If you set a shortcut, Windows tells it when that one combination is pressed, and nothing else. It keeps its settings in one file, `%APPDATA%\OwlCursor\settings.txt`.
+Every click goes through the owl to whatever is under it. The free owl takes the clicks on itself and nothing else. The owl steps aside for full-screen games. The free owl reads where windows are, and never moves or changes them. It cannot tell what you type: it only sees the time of the latest input, never which key, and stores none of it. If you set a shortcut, Windows tells it when that one combination is pressed, and nothing else. It keeps its settings in one file, `%APPDATA%\OwlCursor\settings.txt`.
 
 The settings window is a small web page inside the program, shown by the WebView2 that comes with Windows. It loads nothing from the internet and runs only while it is open. WebView2 keeps its own files in `%LOCALAPPDATA%\OwlCursor`. If it is missing or makes trouble, the owl has a plain window instead: write `plain_settings=yes` into the settings file.
 
@@ -60,6 +61,7 @@ There are no drawn frames. The owl is a skeleton in 3D: a body, a head that turn
 - `src/rig.rs`: the parts and their springs
 - `src/brain.rs`: what the owl decides to do
 - `src/zone.rs`: how it keeps clear of the pointer
+- `src/roam.rs`: what the free owl does all day
 - `src/draw.rs` and `src/ink.rs`: turn the skeleton into a picture
 - `src/shapes.rs`, `src/owl.hlsl` and `src/gpu.rs`: the same picture, filled by a graphics card instead. After changing the shader, run `cargo test --release --test gpu` with `OWL_SHADERS=src` on Windows
 - `src/win/`: the see-through window, tray menu, settings window, and the guard that puts the arrow back. The window's thread never waits for another program; `scout.rs` does that on its own thread
