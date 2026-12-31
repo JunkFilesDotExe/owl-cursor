@@ -12,8 +12,10 @@ pub const WM_NEWS: u32 = WM_APP + 3;
 pub const AFTER: &str = "--after";
 const FROM: &str = "https://github.com/JunkFilesDotExe/owl-cursor/releases";
 const DAY: u64 = 24 * 3600;
-pub enum Tell { Check(bool), Install(Version) }
-pub enum Heard { Checked(u64), Found(Version), Installed, Failed }
+pub enum Tell { Check(bool), /** Look at once, because somebody asked. */ Now, Install(Version) }
+pub enum Heard { Checked(u64), Found(Version), Silence, Installed, Failed }
+#[derive(Clone, Copy, PartialEq)]
+pub enum Answer { Asking, Newest, Newer(Version), Silence }
 static NEWS: Mutex<Vec<Heard>> = Mutex::new(Vec::new());
 pub fn news() -> Vec<Heard> { std::mem::take(&mut *NEWS.lock().unwrap_or_else(|e| e.into_inner())) }
 
@@ -41,6 +43,10 @@ pub fn run(host: isize, asks: Receiver<Tell>, mut wanted: bool, mut last: u64) {
         let due = if wanted && possible() { (last + DAY).saturating_sub(now()).max(if first { FIRST } else { 60 }) } else { DAY };
         match asks.recv_timeout(Duration::from_secs(due.min(3600))) {
             Ok(Tell::Check(on)) => wanted = on,
+            Ok(Tell::Now) => match newest_there().filter(|_| possible()) {
+                Some(v) => { last = now(); say(Heard::Checked(last)); if v > Version::current() { say(Heard::Found(v)); } }
+                None => say(Heard::Silence),
+            },
             Ok(Tell::Install(v)) => say(if install(v).is_some() { Heard::Installed } else { Heard::Failed }),
             Err(RecvTimeoutError::Disconnected) => return,
             Err(RecvTimeoutError::Timeout) => if wanted && possible() && now() >= last + DAY {

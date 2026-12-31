@@ -60,7 +60,7 @@ struct App {
     away: bool, taskbar_created: u32, in_tick: bool, last_pointer: (f32, f32),
     /// The frame that is on the screen: who drew it, when, and what it shows.
     drawn: Option<(bool, Instant, Look)>,
-    news: Option<errand::News>, updates: mpsc::Sender<updater::Tell>, asked_where: Instant,
+    news: Option<errand::News>, updates: mpsc::Sender<updater::Tell>, asked_where: Instant, /** What came of looking for an update by hand. */ asked: Option<updater::Answer>,
     holiday: holiday::Holiday,
 }
 
@@ -109,7 +109,7 @@ pub fn main() {
             heard: Default::default(), held: [false; 3], last_raw_click: now,
             cursors: [(cur(IDC_ARROW), CursorKind::Arrow), (cur(IDC_HAND), CursorKind::Hand), (cur(IDC_IBEAM), CursorKind::Text), (cur(IDC_WAIT), CursorKind::Busy), (cur(IDC_APPSTARTING), CursorKind::Busy)],
             cursor_gone: None, dpi: 0.0, menu: false, last: now, next_look: now, last_input: 0, maybe_key: false, last_key: now, card: card::Card::new(), meter: card::Meter::new(), hidden_since: None, panel: None, keys_taken: [false; 2], away: false,
-            taskbar_created: RegisterWindowMessageW(wide("TaskbarCreated").as_ptr()), in_tick: false, last_pointer: (0., 0.), drawn: None, news: None, updates, asked_where: now, holiday: holiday::Holiday::new(),
+            taskbar_created: RegisterWindowMessageW(wide("TaskbarCreated").as_ptr()), in_tick: false, last_pointer: (0., 0.), drawn: None, news: None, updates, asked_where: now, asked: None, holiday: holiday::Holiday::new(),
         });
         APP = &mut *boxed;
         let a = &mut *APP;
@@ -261,7 +261,7 @@ impl App {
         let away = !seen || scout::FULL_SCREEN.load(Relaxed) || self.cursor_gone.is_some_and(|t| now - t > Duration::from_millis(900));
         if self.paused || away {
             self.away = away; self.drawn = None; self.owl.stop_party();
-            self.layer.hide(); self.card.hide(); self.interrupt_errand(); if let Some(y) = &mut self.yarn { y.layer.hide(); }
+            self.layer.hide(); self.card.hide(); self.interrupt_errand(false); if let Some(y) = &mut self.yarn { y.layer.hide(); }
             scout::HIDE_ARROW.store(false, Relaxed); self.heard = Default::default();
             // Out of sight for a while: give the graphics card back.
             if now - *self.hidden_since.get_or_insert(now) > Duration::from_secs(10) && self.card.window().is_some() { self.card.stop(); }
@@ -470,6 +470,7 @@ impl App {
             id::CARD => { self.set.card = !self.set.card; self.card.stop(); }
             id::SETTINGS => { self.open_panel(); return; }
             id::UPDATE => { self.install_update(); return; }
+            id::CHECK_NOW => { self.asked = Some(updater::Answer::Asking); let _ = self.updates.send(updater::Tell::Now); self.show_answer(); return; }
             id::CHECK => { self.set.check_updates = !self.set.check_updates; let _ = self.updates.send(updater::Tell::Check(self.set.check_updates)); if !self.set.check_updates && self.news.as_ref().is_some_and(|n| n.stage != errand::Stage::Working) { self.news = None; self.owl.mail = false; self.set.update_found = None; } }
             id::QUIT => PostQuitMessage(0),
             t if (id::THEME..id::THEME + THEMES.len()).contains(&t) => self.set.theme = t - id::THEME,

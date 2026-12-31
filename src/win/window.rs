@@ -1,7 +1,7 @@
 //! The settings window: ordinary Windows controls, next to an owl in the chosen colour that watches the pointer.
 //!
 //! Every change takes effect at once, so there is nothing to confirm. The window exists only while it is open.
-use super::{app, card::State, id, lang, layer, settings::*, wide, App};
+use super::{app, card::State, id, lang, layer, settings::*, updater::Answer, wide, App};
 use owl::{draw::*, rig::*};
 use std::ptr::{null, null_mut};
 use std::time::Instant;
@@ -39,7 +39,7 @@ unsafe extern "system" fn proc(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LRESULT
         }
         WM_TIMER => { a.show_preview(); if a.meter.look() { a.show_cost(); } }
         WM_PAINT => { let theme = THEMES[a.set.theme].1; a.panel.as_mut().unwrap().paint(theme); }
-        WM_CTLCOLORSTATIC => { SetTextColor(w as HDC, if GetDlgCtrlID(l as HWND) == NOTE || GetDlgCtrlID(l as HWND) == COST { 0x6b5f56 } else { 0x2a211c }); SetBkMode(w as HDC, TRANSPARENT as i32); return GetStockObject(WHITE_BRUSH) as LRESULT; }
+        WM_CTLCOLORSTATIC => { SetTextColor(w as HDC, if GetDlgCtrlID(l as HWND) == NOTE || GetDlgCtrlID(l as HWND) == CHECK_NOTE || GetDlgCtrlID(l as HWND) == COST { 0x6b5f56 } else { 0x2a211c }); SetBkMode(w as HDC, TRANSPARENT as i32); return GetStockObject(WHITE_BRUSH) as LRESULT; }
         // Dragging the window takes over the message loop; keep the owl alive meanwhile.
         WM_ENTERSIZEMOVE | WM_ENTERMENULOOP => super::lend_loop(a.host, true),
         WM_EXITSIZEMOVE | WM_EXITMENULOOP => super::lend_loop(a.host, false),
@@ -49,7 +49,7 @@ unsafe extern "system" fn proc(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LRESULT
             SetWindowPos(h, null_mut(), r.left, r.top, r.right - r.left, r.bottom - r.top, SWP_NOZORDER | SWP_NOACTIVATE); a.fill_panel();
         }
         REBUILD => a.fill_panel(),
-        WM_CLOSE => { a.card.end_preview(); a.panel = None; DestroyWindow(h); }
+        WM_CLOSE => { a.card.end_preview(); a.panel = None; if a.asked != Some(Answer::Asking) { a.asked = None; } DestroyWindow(h); }
         _ => return DefWindowProcW(h, m, w, l),
     }
     0
@@ -144,7 +144,7 @@ impl App {
         put(label.as_ptr(), "", 0x80 /* a card may have an & in its name */, (x + 17, y + 21, w - 17, 34), COST, false); y += 64;
         for (i, name) in [(YARN, words.yarn), (HIDE, words.hide_arrow), (AUTO, words.autostart)] { put(button.as_ptr(), name, check, (x, y, w, 20), i, false); y += 26; }
         put(button.as_ptr(), words.holidays, check, (x, y, w, 20), HOLIDAYS, false); put(label.as_ptr(), words.holidays_note, 0, (x + 17, y + 21, w - 17, 18), NOTE, false); y += 46;
-        put(button.as_ptr(), words.check, check, (x, y, w, 20), CHECK, false); put(label.as_ptr(), words.check_note, 0, (x + 17, y + 21, w - 17, 18), NOTE, false); y += 46;
+        put(button.as_ptr(), words.check, check, (x, y, w - 96, 20), CHECK, false); put(label.as_ptr(), words.check_note, 0, (x + 17, y + 21, w - 17, 18), CHECK_NOTE, false); put(button.as_ptr(), words.check_now, WS_TABSTOP | BS_PUSHBUTTON as u32, (x + w - 88, y - 4, 88, 24), CHECK_NOW, false); y += 46;
         y += 14;
         put(label.as_ptr(), words.keys, 0, (x, y, w, 20), -1, true); y += 26;
         for (i, name) in words.key_names.iter().enumerate() {
@@ -156,7 +156,7 @@ impl App {
         put(label.as_ptr(), words.keys_note, 0, (x, y + 2, w - 92, 48), NOTE, false);
         put(button.as_ptr(), words.close, WS_TABSTOP | BS_PUSHBUTTON as u32, (x + w - 82, TALL - 44, 82, 26), IDCANCEL, false);
         p.focus = p.kid(COLOUR);
-        self.show_panel(); self.tell_keys(false); self.show_cost();
+        self.show_panel(); self.show_answer(); self.tell_keys(false); self.show_cost();
         if let Some(p) = &self.panel { InvalidateRect(p.hwnd, null(), 1); }
     }
 
@@ -177,6 +177,12 @@ impl App {
         for (i, on) in [(FAST, self.set.fast), (SMOOTH, self.set.smooth), (CARD, self.set.card), (YARN, self.set.yarn), (HIDE, self.set.hide_arrow), (AUTO, autostart()), (CHECK, self.set.check_updates), (HOLIDAYS, self.set.holidays)] { SendMessageW(p.kid(i), BM_SETCHECK, on as usize, 0); }
         for (i, k) in self.set.keys.iter().enumerate() { SendMessageW(p.kid(KEY + i as i32), HKM_SETHOTKEY, *k as usize, 0); }
     }
+    /// What came of "Check now", in place of the note under it.
+    pub unsafe fn show_answer(&self) {
+        let (Some(p), Some(a)) = (&self.panel, self.asked) else { return }; let w = lang::resolve(self.set.lang).words();
+        let text = match a { Answer::Asking => w.answers[0].into(), Answer::Newest => w.answers[1].into(), Answer::Silence => w.answers[2].into(), Answer::Newer(v) => (w.is_here)(&v.to_string()) };
+        SetWindowTextW(p.kid(CHECK_NOTE), wide(&text).as_ptr()); EnableWindow(p.kid(CHECK_NOW), (a != Answer::Asking) as i32);
+    }
     unsafe fn show_scale(&self) { if let Some(p) = &self.panel { SetWindowTextW(p.kid(SIZE_BAR + 100), wide(&format!("{:.0}%", self.set.scale * 100.0)).as_ptr()); } }
 
     /// Who draws, and what it costs: the numbers to compare by switching the box above on and off.
@@ -196,7 +202,7 @@ impl App {
             (COLOUR, CBN_SELCHANGE) => self.chosen(id::THEME + picked()),
             (LANGUAGE, CBN_SELCHANGE) => { self.chosen(id::LANG + picked()); PostMessageW(hwnd, REBUILD, 0, 0); }
             (FAST, BN_CLICKED) => self.chosen(id::FAST), (SMOOTH, BN_CLICKED) => self.chosen(id::SMOOTH), (CARD, BN_CLICKED) => self.chosen(id::CARD), (YARN, BN_CLICKED) => self.chosen(id::YARN),
-            (HIDE, BN_CLICKED) => self.chosen(id::HIDE_ARROW), (AUTO, BN_CLICKED) => self.chosen(id::AUTOSTART), (CHECK, BN_CLICKED) => self.chosen(id::CHECK), (HOLIDAYS, BN_CLICKED) => self.chosen(id::HOLIDAYS),
+            (HIDE, BN_CLICKED) => self.chosen(id::HIDE_ARROW), (AUTO, BN_CLICKED) => self.chosen(id::AUTOSTART), (CHECK, BN_CLICKED) => self.chosen(id::CHECK), (CHECK_NOW, BN_CLICKED) => self.chosen(id::CHECK_NOW), (HOLIDAYS, BN_CLICKED) => self.chosen(id::HOLIDAYS),
             (k, EN_CHANGE) if (KEY..KEY + self.set.keys.len() as i32).contains(&k) => {
                 let v = SendMessageW(kid, HKM_GETHOTKEY, 0, 0) as u16;
                 // Letting go of the keys counts as a change too; and Ctrl or Alt alone is only the beginning of one.
