@@ -44,7 +44,7 @@ const ROOMY: f32 = 1.0e6;
 const SCENES: [(&str, &str); 4] = [("Play midnight", "2026-12-31 23:59:48"), ("Play coming back later", "2027-01-01 11:00:00"), ("Winter hat (December 15 to 30)", "2026-12-20 12:00:00"), ("After the holidays", "2027-01-20 12:00:00")];
 
 mod id {
-    pub const PAUSE: usize = 1; pub const YARN: usize = 2; pub const HIDE_ARROW: usize = 3; pub const AUTOSTART: usize = 4; pub const QUIT: usize = 5; pub const FAST: usize = 6; pub const SETTINGS: usize = 7; pub const CARD: usize = 8; pub const SMOOTH: usize = 9; pub const CHECK: usize = 10; pub const UPDATE: usize = 11; pub const HOLIDAYS: usize = 12; pub const CHECK_NOW: usize = 13; pub const INSTALL: usize = 14; pub const FREE: usize = 16; pub const CALL: usize = 17; #[cfg(feature = "try-out")] pub const AGAIN: usize = 15; #[cfg(feature = "pretend-holidays")] pub const SCENE: usize = 500;
+    pub const PAUSE: usize = 1; pub const YARN: usize = 2; pub const HIDE_ARROW: usize = 3; pub const AUTOSTART: usize = 4; pub const QUIT: usize = 5; pub const FAST: usize = 6; pub const SETTINGS: usize = 7; pub const CARD: usize = 8; pub const SMOOTH: usize = 9; pub const CHECK: usize = 10; pub const UPDATE: usize = 11; pub const HOLIDAYS: usize = 12; pub const CHECK_NOW: usize = 13; pub const INSTALL: usize = 14; pub const FREE: usize = 16; pub const CALL: usize = 17; pub const YEAR: usize = 18; #[cfg(feature = "try-out")] pub const AGAIN: usize = 15; #[cfg(feature = "pretend-holidays")] pub const SCENE: usize = 500;
     pub const THEME: usize = 100; pub const SIZE: usize = 200; pub const TRICK: usize = 300; pub const LANG: usize = 400;
 }
 
@@ -133,6 +133,7 @@ pub fn main() {
         a.set_keys();
         // An update that an earlier run found.
         if let Some(v) = found { if wanted && updater::possible() && v > owl::update::Version::current() { a.new_version(v, shown == Some(v)); } }
+        a.owl.hold = true; // the reason for this build
         if updated || replaced { a.owl.play(owl::Trick::Flap); }
 
         // Frames are paced by the screen's refresh, but waiting for it happens on a thread of its own. This thread
@@ -460,6 +461,7 @@ impl App {
         if let Some(n) = self.news.as_ref().filter(|n| n.stage != errand::Stage::Working && !n.home) { add(m, false, id::UPDATE, &(w.update_to)(&n.version.to_string(), n.failed)); AppendMenuW(m, MF_SEPARATOR, 0, null()); }
         #[cfg(feature = "pretend-holidays")] { for (i, s) in SCENES.iter().enumerate() { add(m, false, id::SCENE + i, s.0); } AppendMenuW(m, MF_SEPARATOR, 0, null()); }
         #[cfg(feature = "try-out")] { add(m, false, id::AGAIN, w.again); AppendMenuW(m, MF_SEPARATOR, 0, null()); }
+        add(m, self.owl.hold, id::YEAR, "2027!"); AppendMenuW(m, MF_SEPARATOR, 0, null());
         add(m, self.paused, id::PAUSE, w.pause);
         if self.set.free { add(m, false, id::CALL, if self.free.called { w.let_go } else { w.come_here }); }
         AppendMenuW(m, MF_SEPARATOR, 0, null());
@@ -497,6 +499,7 @@ impl App {
         match pick {
             0 => return,
             id::PAUSE => { self.paused = !self.paused; if !self.paused { self.away = true; } }
+            id::YEAR => { self.owl.hold = !self.owl.hold; if self.owl.hold { self.paused = false; } else { self.owl.stop_party(); } return; }
             id::YARN => { self.set.yarn = !self.set.yarn; self.apply_toys(); }
             id::FREE => { self.set.free = !self.set.free; self.free.called = false; } id::CALL => { self.call(); return; }
             id::HIDE_ARROW => self.set.hide_arrow = !self.set.hide_arrow,

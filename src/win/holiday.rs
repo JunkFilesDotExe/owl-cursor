@@ -28,6 +28,8 @@ impl App {
     /// whatever falls into that time counts as missed.
     pub unsafe fn celebrate(&mut self) {
         let clock = self.holiday.now(); let was = self.holiday.was; let act = self.owl.act();
+        // On demand: whatever the clock says, and nothing of it is written down.
+        if self.owl.hold { self.owl.hat = Hat::Party; self.owl.snows = false; if act != Some(Act::Midnight) { self.owl.midnight(2027); } self.holiday.was = None; self.holiday.fresh = false; return; }
         self.owl.hat = if self.set.holidays { clock.hat() } else { Hat::None };
         self.owl.snows = self.set.holidays && clock.festive() && !scout::WATCHING.load(Relaxed);
         if !self.set.holidays { if act.is_some() { self.owl.stop_party(); } self.holiday.was = None; self.holiday.fresh = false; return; }
