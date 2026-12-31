@@ -6,6 +6,7 @@ mod holiday;
 mod lang;
 mod layer;
 mod net;
+mod page;
 mod scout;
 mod settings;
 mod sign;
@@ -57,7 +58,7 @@ struct App {
     last: Instant, next_look: Instant,
     last_input: u32, maybe_key: bool, last_key: Instant,
     card: card::Card, meter: card::Meter, hidden_since: Option<Instant>,
-    panel: Option<window::Panel>, keys_taken: [bool; 2],
+    panel: Option<window::Panel>, page: Option<page::Page>, no_page: bool, keys_taken: [bool; 2],
     away: bool, taskbar_created: u32, in_tick: bool, last_pointer: (f32, f32),
     /// The frame that is on the screen: who drew it, when, and what it shows.
     drawn: Option<(bool, Instant, Look)>,
@@ -71,6 +72,7 @@ fn app() -> Option<&'static mut App> { unsafe { APP.as_mut() } }
 
 pub fn main() {
     if arrow::run_as_guard() { return; }
+    if page::asked_for() { page::main(); return; }
     let updated = updater::wait_for_the_old_one();
     unsafe {
         let host_class = wide(HOST_CLASS);
@@ -106,7 +108,7 @@ pub fn main() {
             host, inst, set, paused: false, owl: Owl::new(std::process::id() ^ 0x5bd1e995), layer, yarn: None, asks, last_failed: None,
             heard: Default::default(), held: [false; 3], last_raw_click: now,
             cursors: [(cur(IDC_ARROW), CursorKind::Arrow), (cur(IDC_HAND), CursorKind::Hand), (cur(IDC_IBEAM), CursorKind::Text), (cur(IDC_WAIT), CursorKind::Busy), (cur(IDC_APPSTARTING), CursorKind::Busy)],
-            cursor_gone: None, dpi: 0.0, menu: false, last: now, next_look: now, last_input: 0, maybe_key: false, last_key: now, card: card::Card::new(), meter: card::Meter::new(), hidden_since: None, panel: None, keys_taken: [false; 2], away: false,
+            cursor_gone: None, dpi: 0.0, menu: false, last: now, next_look: now, last_input: 0, maybe_key: false, last_key: now, card: card::Card::new(), meter: card::Meter::new(), hidden_since: None, panel: None, page: None, no_page: false, keys_taken: [false; 2], away: false,
             taskbar_created: RegisterWindowMessageW(wide("TaskbarCreated").as_ptr()), in_tick: false, last_pointer: (0., 0.), drawn: None, news: None, updates, asked_where: now, asked: None, holiday: holiday::Holiday::new(), tangled_at: None, born: now,
         });
         APP = &mut *boxed;
@@ -199,6 +201,7 @@ unsafe extern "system" fn host_proc(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LR
     match m {
         WM_INPUT => { a.raw(l as HRAWINPUT); return DefWindowProcW(h, m, w, l); }
         WM_FRAME => { ASKED.store(false, Relaxed); tick(); }
+        WM_TIMER if w == 2 => a.tell_page(), page::WM_PAGE => a.page_said(),
         WM_TIMER => if a.last.elapsed() > Duration::from_millis(25) { tick(); },
         WM_TRAY => if matches!(l as u32, WM_RBUTTONUP | WM_LBUTTONUP | WM_CONTEXTMENU) { a.open_menu(); },
         WM_HELLO => { a.paused = false; a.owl.play(owl::Trick::Hoot); a.open_panel(); }
@@ -343,7 +346,7 @@ impl App {
         self.drawn = Some((on_card, now, look));
         if on_card {
             list_owl(&mut self.card.list, (w, h), (ox, oy, ks), self.owl.pose(), THEMES[self.set.theme].1, &self.owl.bits, spot);
-            if self.card.present(wx as i32, wy as i32, w, h, self.panel.is_some()) { self.layer.hide(); return; }
+            if self.card.present(wx as i32, wy as i32, w, h, self.panel.is_some() || self.page.is_some()) { self.layer.hide(); return; }
             self.drawn = None;
         }
         if !self.layer.begin(w, h) { return; }
@@ -484,6 +487,6 @@ impl App {
         }
         self.save();
         self.tray(NIM_MODIFY, None);
-        self.show_panel();
+        self.show_panel(); self.tell_page();
     }
 }

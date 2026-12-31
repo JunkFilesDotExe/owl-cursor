@@ -14,6 +14,10 @@ name = "owl-cursor"
 path = "src/main.rs"
 
 [features]
+default = ["page"]
+# The settings as a web page, in a process of its own while they are open. Without it, or where Windows has no web view,
+# the settings are ordinary Windows controls (src/win/window.rs).
+page = ["dep:wry"]
 # For trying out the sign and the letter: pretends that there is an update.
 pretend-update = []
 # For tests/updater.rs: takes the key and the address of the releases from the environment. Never in a release.
@@ -26,6 +30,8 @@ minisign-verify = "0.3"
 tiny-skia = { version = "0.12", default-features = false, features = ["std", "simd"] }
 
 [target.'cfg(windows)'.dependencies]
+# Only the web view of Tauri: the rest would bring a second way of doing everything the owl does already.
+wry = { version = "0.58", optional = true, default-features = false, features = ["os-webview"] }
 windows = { version = "0.62", features = ["Win32_Foundation", "Win32_Graphics_Gdi", "Win32_Graphics_Direct3D", "Win32_Graphics_Direct3D11", "Win32_Graphics_Dxgi", "Win32_Graphics_Dxgi_Common", "Win32_Graphics_DirectComposition"] }
 windows-sys = { version = "0.61", features = [
   "Win32_Foundation", "Win32_Security", "Win32_Graphics_Gdi", "Win32_Graphics_Dwm", "Win32_System_LibraryLoader",
@@ -39,6 +45,7 @@ minisign = "0.11"
 tiny-skia = { version = "0.12", features = ["png-format"] }
 
 [target.'cfg(windows)'.dev-dependencies]
+windows-sys = { version = "0.61", features = ["Win32_System_Diagnostics_ToolHelp"] }
 windows = { version = "0.62", features = ["Win32_Graphics_Direct3D_Fxc", "Win32_System_Threading", "Win32_System_WindowsProgramming"] }
 
 [build-dependencies]
