@@ -1,8 +1,8 @@
-//! Only the owner's own programs may replace this one.
+//! Only the owner's own programs may replace this one, and a failed attempt must leave it as it was.
 //! The keys here are made up on the spot and thrown away.
 use minisign::{sign, KeyAlgorithm, KeyPair};
 use owl::update::*;
-use std::io::Cursor;
+use std::{fs, io::Cursor};
 
 struct Owner { pair: KeyPair, key: String }
 fn owner_with(kind: KeyAlgorithm) -> Owner { let pair = KeyPair::generate_unencrypted_keypair(kind).unwrap(); let key = pair.pk.to_box().unwrap().to_string(); Owner { pair, key } }
@@ -37,4 +37,17 @@ fn believes_only_a_signed_note() {
     let (me, other) = (owner(), owner()); let note = b"owl-cursor 1.6.0\n"; let sig = me.sign(note, "the newest version");
     assert_eq!(newest(note, &sig, &me.key), Some(V)); assert_eq!(newest(b"owl-cursor 9.9.9\n", &sig, &me.key), None); assert_eq!(newest(note, &other.sign(note, "x"), &me.key), None);
     let odd = b"owl-cursor 1.6.0 and more"; assert_eq!(newest(odd, &me.sign(odd, "x"), &me.key), None);
+}
+#[test]
+fn replaces_safely() {
+    let d = std::env::temp_dir().join(format!("owl-update-{}", std::process::id())); fs::create_dir_all(&d).unwrap(); let exe = d.join("owl cursor.exe"); let names = || { let mut v: Vec<_> = fs::read_dir(&d).unwrap().map(|f| f.unwrap().file_name().into_string().unwrap()).collect(); v.sort(); v };
+    fs::write(&exe, "old").unwrap(); replace(&exe, b"new").unwrap(); assert_eq!(fs::read(&exe).unwrap(), b"new"); assert_eq!(names(), ["owl cursor.exe", "owl cursor.exe.old"]);
+    undo(&exe); assert_eq!(fs::read(&exe).unwrap(), b"old"); assert_eq!(names(), ["owl cursor.exe"]);
+    // Something in the way of the new file: nothing may change.
+    fs::create_dir(d.join("owl cursor.exe.new")).unwrap(); assert!(replace(&exe, b"new").is_err()); assert_eq!(fs::read(&exe).unwrap(), b"old"); fs::remove_dir(d.join("owl cursor.exe.new")).unwrap();
+    // The old one cannot be moved aside: the same.
+    fs::create_dir_all(d.join("owl cursor.exe.old/x")).unwrap(); assert!(replace(&exe, b"new").is_err()); assert_eq!(fs::read(&exe).unwrap(), b"old"); assert_eq!(names(), ["owl cursor.exe", "owl cursor.exe.old"]); fs::remove_dir_all(d.join("owl cursor.exe.old")).unwrap();
+    // Left over from a crash.
+    fs::write(d.join("owl cursor.exe.new"), "half").unwrap(); replace(&exe, b"newer").unwrap(); assert_eq!(fs::read(&exe).unwrap(), b"newer"); assert!(tidy(&exe)); assert_eq!(names(), ["owl cursor.exe"]);
+    fs::remove_dir_all(&d).unwrap();
 }
