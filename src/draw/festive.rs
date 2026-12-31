@@ -30,7 +30,7 @@ pub(super) fn hat(x: &[f32; N], head: &Ellipsoid, z: f32, near_tuft: Option<(f32
         let [far, near] = fur; let edge = Some(0xb7a9b0);
         parts.push(Part { z, solids: far, marks: vec![], rim: edge, over: None });
         let tail = Solid::Skin(vec![(at(mid.0, mid.1, 0.), 5.6), (at(bend.0, bend.1, 0.), 3.6)]); let tip = Solid::Skin(vec![(at(bend.0, bend.1, 0.), 3.6), (at(end.0, end.1, 0.), 2.0)]);
-        parts.push(Part { z: z + 0.02, solids: vec![(Solid::Hull(cone), RED), (tail, RED), (tip, RED)], marks: vec![], rim, over: None });
+        parts.push(Part { z: z + 0.02, solids: vec![(Solid::hull(&cone), RED), (tail, RED), (tip, RED)], marks: vec![], rim, over: None });
         parts.push(Part { z: z + 0.04, solids: near, marks: vec![], rim: edge, over: None });
         let ball = at(end.0 + side * (f + 0.75).sin() * 2.0, end.1 + (f + 0.75).cos() * 2.0, 0.); parts.push(Part { z: z + 0.05, solids: vec![(Solid::Skin(vec![(ball, 4.2), (ball, 4.2)]), FUR)], marks: vec![], rim: edge, over: None });
     } else {
@@ -47,7 +47,7 @@ pub(super) fn hat(x: &[f32; N], head: &Ellipsoid, z: f32, near_tuft: Option<(f32
                 (lerp((from.0 + to.0) * 0.5 + (to.0 - from.0) * 0.5 * t + sag.0 * bow, real.0, truly), lerp((from.1 + to.1) * 0.5 + (to.1 - from.1) * 0.5 * t + sag.1 * bow, real.1, truly)) }).collect(), 2.6, c)
         };
         let marks = if turn > 0.3 { [(6.0, YELLOW), (12.5, PINK), (19.0, YELLOW)].map(stripe).into() } else { vec![] };
-        parts.push(Part { z, solids: vec![(Solid::Hull(cone), TEAL)], marks, rim: Some(0x0d5f58), over: None });
+        parts.push(Part { z, solids: vec![(Solid::hull(&cone), TEAL)], marks, rim: Some(0x0d5f58), over: None });
         let top = at(0., tall + 1.0, 0.); let tuftlet = |a: f32| { let (s, c) = a.sin_cos(); (v3(top.x + s * 3.4, top.y + c * 3.4, top.z), 1.5) };
         parts.push(Part { z: z + 0.03, solids: (0..6).map(|i| (Solid::Skin(vec![(top, 1.8), tuftlet(i as f32 / 6.0 * TAU)]), PINK)).collect(), marks: vec![], rim: Some(0xa82f58), over: None });
     }
@@ -91,7 +91,7 @@ pub(super) fn board(x: &[f32; N], s: f32, hand: V3, z: f32, parts: &mut Vec<Part
     let plank = [(-1.0, -1.0), (1.0, -1.0), (1.0, 1.0), (-1.0, 1.0)].map(|(a, b)| ball(at(a * (w - c), b * (h - c)), c * k)).to_vec();
     let ink = if n < 2.5 && says < 4 { 0xe8590c } else { 0x5b3a1e };
     let marks = digits.iter().enumerate().map(|(i, d)| { let left = -w + 9.0 + i as f32 * (big + gap); Mark::Line(digit(*d).iter().map(|(a, b)| at(left + a * big, (b - 0.8) * big)).collect(), big * 0.26 * k, ink) }).collect();
-    parts.push(Part { z: z + 0.1, solids: vec![(Solid::Hull(plank), wood)], marks, rim, over: None });
+    parts.push(Part { z: z + 0.1, solids: vec![(Solid::hull(&plank), wood)], marks, rim, over: None });
 }
 
 /// A paper horn that rolls out when it is blown.
@@ -141,7 +141,7 @@ pub(super) fn snow_on_head(x: &[f32; N], head: &Ellipsoid, z: f32, parts: &mut V
     let side = up.cross(v3(0., 0., 1.)).unit(); let ahead = side.cross(up); let wide = lerp(0.30, 0.86, smooth(k * 1.3)); let deep = lerp(0.6, 2.4, k);
     let on = |a: f32, w: f32| { let d = up * w.cos() + (side * a.cos() + ahead * a.sin()) * w.sin(); let q = d.div(head.r); head.c + head.m * (d * (1.0 / q.len())) };
     let mut cap: Vec<(V3, f32)> = (0..14).map(|i| (on(i as f32 / 14.0 * TAU, wide), deep * 0.6)).collect(); cap.extend((0..8).map(|i| (on(i as f32 / 8.0 * TAU, wide * 0.55), deep * 1.05))); cap.push((on(0.0, 0.0), deep * 1.15));
-    let mut solids = vec![(Solid::Hull(cap), SNOW_WHITE)];
+    let mut solids = vec![(Solid::hull(&cap), SNOW_WHITE)];
     for (i, l) in [0.16f32, 0.05, 0.20, 0.10, 0.02, 0.18, 0.07, 0.14, 0.03].into_iter().enumerate() { let a = (i as f32 + 0.3) / 9.0 * TAU; if (on(a, wide) - head.c).z > -4.0 { solids.push((Solid::Skin(vec![(on(a, wide * 0.9), deep * 0.9), (on(a, wide + l * k), deep * 0.72)]), SNOW_WHITE)); } }
     parts.push(Part { z: z + 0.1, solids, marks: vec![], rim: Some(SHADE), over: None });
 }
