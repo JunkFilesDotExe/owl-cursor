@@ -11,7 +11,7 @@ jobs:
       - run: rustup target add wasm32-unknown-unknown
       - run: |
           New-Item -ItemType Directory target/older | Out-Null
-          foreach ($v in "1.6.0", "1.7.0", "1.8.0") { Invoke-WebRequest "https://github.com/JunkFilesDotExe/owl-cursor/releases/download/v$v/owl-cursor.exe" -OutFile "target/older/$v.exe" }
+          foreach ($v in "1.7.0", "1.8.0", "1.8.1") { Invoke-WebRequest "https://github.com/JunkFilesDotExe/owl-cursor/releases/download/v$v/owl-cursor.exe" -OutFile "target/older/$v.exe" }
           Invoke-WebRequest "https://github.com/JunkFilesDotExe/owl-cursor/releases/latest/download/owl-cursor.exe" -OutFile "target/newest.exe"
           (Get-Item target/newest.exe).VersionInfo.ProductVersion
       - run: cargo test --profile quick --locked --features pretend-holidays --test install -- --nocapture --test-threads=1
