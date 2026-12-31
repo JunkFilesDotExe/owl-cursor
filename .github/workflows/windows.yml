@@ -9,9 +9,9 @@ jobs:
   build:
     runs-on: windows-latest
     timeout-minutes: 20
-    strategy: { fail-fast: false, matrix: { card: ["software", ""] } }
+    strategy: { fail-fast: false, matrix: { card: [""] } }
     steps:
       - uses: actions/checkout@v4
       - run: curl.exe -sSfL -o old.exe https://github.com/JunkFilesDotExe/owl-cursor/releases/download/v1.4.0/owl-cursor.exe
-      - run: cargo test --release --locked --test windows -- --nocapture asleep
+      - run: cargo test --release --locked --test windows -- --nocapture keeps_up
         env: { RUSTFLAGS: "-C target-feature=+crt-static", OWL_OLD: "${{ github.workspace }}\\old.exe", OWL_AB: "${{ matrix.card }}" }

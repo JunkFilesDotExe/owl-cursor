@@ -301,3 +301,24 @@ fn asleep() {
     }
     let _ = std::fs::remove_dir_all(&appdata);
 }
+
+/// How often the owl really moves while the mouse does, old and new in turn.
+#[test]
+fn keeps_up() {
+    let _desk = DESK.lock().unwrap_or_else(|e| e.into_inner()); unsafe { SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2); }
+    let Some(old) = std::env::var_os("OWL_OLD") else { return }; let appdata = std::env::temp_dir().join(format!("owl-keep-{}", std::process::id()));
+    for round in 0..3 { for (name, path) in [("1.4", std::path::PathBuf::from(&old)), ("new", env!("CARGO_BIN_EXE_owl-cursor").into())] {
+        std::env::set_var("OWL_EXE", &path); go(500, 500); let mut owl = start_with(&appdata, "greeted=yes\nhigh_performance=yes\n", ""); nap(1500); let h = find("OwlCursorLayer"); let mut said = String::new();
+        for every in [1u128, 8, 15] {
+            let t = std::time::Instant::now(); let (mut n, mut seen, mut last, mut gaps, mut at) = (0u32, 0, (0, 0), vec![], t);
+            while t.elapsed() < Duration::from_millis(4000) {
+                if t.elapsed().as_millis() / every >= n as u128 { n += 1; let a = t.elapsed().as_secs_f32() * 5.0; go(500 + (a.cos() * 250.0) as i32, 380 + (a.sin() * 200.0) as i32); }
+                let mut r = unsafe { std::mem::zeroed::<RECT>() }; unsafe { GetWindowRect(h, &mut r); } if (r.left, r.top) != last { last = (r.left, r.top); seen += 1; gaps.push(at.elapsed().as_micros()); at = std::time::Instant::now(); }
+                std::thread::sleep(Duration::from_micros(500));
+            }
+            gaps.sort(); said += &format!(" mouse every {every} ms: {:.1} moves a second, gaps {:.1} usual, {:.1} at 95%;", seen as f32 / 4.0, gaps[gaps.len() / 2] as f32 / 1000.0, gaps[gaps.len() * 95 / 100] as f32 / 1000.0);
+        }
+        println!("AB {round} {name}:{said}"); quit(&mut owl);
+    } }
+    let _ = std::fs::remove_dir_all(&appdata);
+}
