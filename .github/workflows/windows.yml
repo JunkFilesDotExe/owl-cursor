@@ -26,19 +26,6 @@ jobs:
           path: |
             target/release/owl-cursor.exe
             target/shots
-  # To be tried out before it becomes a version.
-  try:
-    runs-on: windows-latest
-    timeout-minutes: 20
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/cache@v4
-        with: { path: "~/.cargo/registry\ntarget", key: "program-${{ hashFiles('Cargo.lock', '.github/workflows/windows.yml') }}" }
-      - run: rustup target add wasm32-unknown-unknown
-      - run: cargo build --release --locked --features try-out
-      - run: (Get-Item target/release/owl-cursor.exe).Length; (Get-FileHash target/release/owl-cursor.exe).Hash
-      - uses: actions/upload-artifact@v4
-        with: { name: owl-cursor-try, path: target/release/owl-cursor.exe }
   # The rest needs no finished program. The updater's and the holidays' tests build one with a key or a clock of their
   # own, which must never be mistaken for the real one: it stays in the job that made it.
   parts:
@@ -67,7 +54,6 @@ jobs:
           foreach ($v in "1.4.0", "1.6.0", "1.7.0") { Invoke-WebRequest "https://github.com/JunkFilesDotExe/owl-cursor/releases/download/v$v/owl-cursor.exe" -OutFile "target/older/$v.exe" }
           "OWL_OLDER=target/older" >> $env:GITHUB_ENV
       - run: cargo test --profile quick --locked ${{ matrix.test }}
-        env: { OWL_PRINT: "${{ (matrix.name == 'page' || matrix.name == 'install') && '1' || '' }}" }
   # The card against the processor, and the shaders compiled afresh. If they changed, the log shows the new ones.
   card:
     runs-on: windows-latest
