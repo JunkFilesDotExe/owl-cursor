@@ -3,6 +3,7 @@ mod arrow;
 mod card;
 mod errand;
 mod holiday;
+mod icon;
 mod install;
 mod lang;
 mod layer;

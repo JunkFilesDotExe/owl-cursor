@@ -3,9 +3,8 @@
 //! The owl's window lives on the main thread. If that thread ever stops answering for about five seconds,
 //! Windows replaces the window with a stand-in that cannot be see-through: a black box. So the main thread
 //! asks nobody anything. This thread does the asking and leaves the answers where the main thread can read them.
-use super::{arrow, layer, lang, settings, sign, wide};
+use super::{arrow, lang, settings, sign, wide};
 use owl::{draw::*, rig::*};
-use std::ptr::null;
 use std::sync::atomic::{AtomicBool, AtomicI64, AtomicU32, Ordering::Relaxed};
 use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender};
 use std::time::{Duration, Instant};
@@ -74,13 +73,7 @@ unsafe fn icon(theme: usize) -> HICON {
     let mut pose = REST; pose[LID] = 0.0;
     let k = s as f32 / 74.0;
     draw_owl(&mut Canvas { px: &mut px, ox: s as f32 * 0.5, oy: s as f32 + 26.0 * k, k, alpha: 1.0 }, &pose, settings::THEMES[theme].1, &[]);
-    let (color, bits) = layer::dib(s as i32, s as i32);
-    if color.is_null() { return std::ptr::null_mut(); }
-    layer::copy_bgra(&px, bits);
-    let mask = CreateBitmap(s as i32, s as i32, 1, 1, null());
-    let h = CreateIconIndirect(&ICONINFO { fIcon: 1, xHotspot: 0, yHotspot: 0, hbmMask: mask, hbmColor: color });
-    DeleteObject(mask); DeleteObject(color);
-    h
+    super::icon::from(&px)
 }
 unsafe fn tray(host: HWND, what: u32, theme: usize, paused: bool, lang: usize, say: Option<&str>) {
     let mut n: NOTIFYICONDATAW = std::mem::zeroed();
