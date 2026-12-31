@@ -38,7 +38,7 @@ unsafe extern "system" fn proc(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LRESULT
             if (w & 0xFFFF) as u32 == TB_ENDTRACK { a.save(); }
         }
         WM_TIMER => { let p = a.panel.as_ref().unwrap(); let r = RECT { left: 0, top: 0, right: p.px(STRIP), bottom: p.px(TALL) }; InvalidateRect(h, &r, 0); if a.meter.look() { a.show_cost(); } }
-        WM_PAINT => { let theme = THEMES[a.set.theme].1; a.panel.as_mut().unwrap().paint(theme); }
+        WM_PAINT => { let theme = THEMES[a.set.theme].1; let t = super::probe::now(); a.panel.as_mut().unwrap().paint(theme); super::probe::add(13, t); }
         WM_CTLCOLORSTATIC => { SetTextColor(w as HDC, if GetDlgCtrlID(l as HWND) == NOTE || GetDlgCtrlID(l as HWND) == COST { 0x6b5f56 } else { 0x2a211c }); SetBkMode(w as HDC, TRANSPARENT as i32); return GetStockObject(WHITE_BRUSH) as LRESULT; }
         // Dragging the window takes over the message loop; keep the owl alive meanwhile.
         WM_ENTERSIZEMOVE | WM_ENTERMENULOOP => { SetTimer(a.host, 1, 15, None); }

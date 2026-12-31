@@ -3,6 +3,7 @@ mod arrow;
 mod card;
 mod lang;
 mod layer;
+mod probe;
 mod scout;
 mod settings;
 mod window;
@@ -132,12 +133,13 @@ pub fn main() {
             if moving != ANIMATING.swap(moving, Relaxed) && moving { pacer.thread().unpark(); }
             // If the screen stops refreshing (locked, asleep), the time limit keeps things going.
             let woke = if moving { MsgWaitForMultipleObjectsEx(1, &next_frame, 40, QS_ALLINPUT, MWMO_INPUTAVAILABLE) } else { MsgWaitForMultipleObjectsEx(0, null(), idle, QS_ALLINPUT, MWMO_INPUTAVAILABLE) };
-            let mut n = 0;
+            let mut n = 0; let t0 = probe::now();
             while n < 500 && PeekMessageW(&mut msg, null_mut(), 0, 0, PM_REMOVE) != 0 {
                 if msg.message == WM_QUIT { break 'run; }
                 if app().and_then(|a| a.panel.as_ref()).is_some_and(|p| IsDialogMessageW(p.hwnd, &msg) != 0) { n += 1; continue; } // Tab, Esc
                 TranslateMessage(&msg); DispatchMessageW(&msg); n += 1;
             }
+            probe::add(12, t0);
             // While moving, only the screen's beat (or its absence) draws; a fast mouse sends far more messages than that.
             if !moving || woke != WAIT_OBJECT_0 + 1 || a.last.elapsed() > Duration::from_millis(30) { tick(); }
         }
@@ -155,7 +157,7 @@ static ANIMATING: AtomicBool = AtomicBool::new(false);
 fn tick() {
     let Some(a) = app() else { return };
     if a.in_tick { return; }
-    a.in_tick = true; unsafe { a.frame() }; a.in_tick = false;
+    a.in_tick = true; let t = probe::now(); unsafe { a.frame() }; probe::add(0, t); a.in_tick = false;
 }
 
 unsafe extern "system" fn layer_proc(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LRESULT {
@@ -169,6 +171,7 @@ unsafe extern "system" fn host_proc(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LR
         WM_TRAY => if matches!(l as u32, WM_RBUTTONUP | WM_LBUTTONUP | WM_CONTEXTMENU) { a.open_menu(); },
         WM_HELLO => { a.paused = false; a.owl.play(owl::Trick::Hoot); a.open_panel(); }
         WM_HOTKEY => a.key_pressed(w),
+        m if m == WM_APP + 9 => probe::report(&format!("{}, card {:?}, window {}", a.set.scale, a.card.state, a.panel.is_some())),
         WM_ENDSESSION => if w != 0 { arrow::restore_if_hidden(); },
         WM_CLOSE => { EndMenu(); PostQuitMessage(0); } // an open menu would hold on to the program
         m if m == a.taskbar_created => a.tray(NIM_ADD, None), // Explorer restarted
@@ -201,6 +204,7 @@ impl App {
         if dt < Duration::from_micros(if self.set.fast { 1500 } else { 5000 }) { return; }
         self.last = now;
 
+        let mut t = probe::now(); let mut lap = |i| { probe::add(i, t); t = probe::now(); };
         // --- pointer ---
         let mut ci = CURSORINFO { cbSize: size_of::<CURSORINFO>() as u32, ..std::mem::zeroed() };
         let mut pt = POINT { x: 0, y: 0 };
@@ -220,6 +224,7 @@ impl App {
         let (px, py) = (pt.x as f32, pt.y as f32);
         if self.away || self.dpi == 0.0 { self.away = false; self.owl.place(px, py); self.last_pointer = (px, py); }
 
+        lap(1);
         // --- screen ---
         let mon = MonitorFromPoint(pt, MONITOR_DEFAULTTONEAREST);
         let mut mi = MONITORINFO { cbSize: size_of::<MONITORINFO>() as u32, ..std::mem::zeroed() };
@@ -237,6 +242,7 @@ impl App {
 
         let room_left = if open(rc.left - 8, pt.y) { ROOMY } else { (pt.x - rc.left) as f32 };
 
+        lap(2);
         // --- what is under the pointer; and keep our place on top ---
         if now >= self.next_look {
             self.next_look = now + Duration::from_millis(90);
@@ -249,6 +255,7 @@ impl App {
             }
         }
 
+        lap(3);
         // --- buttons ---
         let swap = GetSystemMetrics(SM_SWAPBUTTON) != 0;
         let keys = if swap { [VK_RBUTTON, VK_LBUTTON, VK_MBUTTON] } else { [VK_LBUTTON, VK_RBUTTON, VK_MBUTTON] };
@@ -271,11 +278,13 @@ impl App {
             cursor: kind, menu: self.menu, glued: hidden, room_top, room_right, room_left,
             keys, caret: scout::caret(), hour: scout::MINUTES.load(Relaxed) as f32 / 60.0,
         };
+        lap(4);
         let dt = dt.as_secs_f32();
         self.owl.update(dt, &input);
         self.move_yarn(dt, k, (px, py));
         self.last_pointer = (px, py);
 
+        lap(5);
         // --- paint. ---
         let (l, t) = ((REACH.0 * k).ceil(), (REACH.1 * k).ceil());
         let (w, h) = ((l * 2.0) as u32, (t + REACH.2 * k).ceil() as u32);
@@ -286,13 +295,15 @@ impl App {
         if !self.set.card { if self.card.state != card::State::Off { self.card.stop(); } }
         else if self.card.ready(mon as isize, self.inst, (w, h)) {
             list_owl(&mut self.card.list, (w, h), (ox, oy, ks), self.owl.pose(), THEMES[self.set.theme].1, &self.owl.bits, spot);
+            lap(6);
             if self.card.present(wx as i32, wy as i32, w, h) { self.layer.hide(); return; }
         }
         if !self.layer.begin(w, h) { return; }
         let mut cv = Canvas { px: &mut self.layer.pix, ox, oy, k: ks, alpha: 1.0 };
         draw_owl(&mut cv, self.owl.pose(), THEMES[self.set.theme].1, &self.owl.bits);
         if let Some((x, y, d)) = spot { cv.marker(x, y, d); }
-        if self.layer.present(wx as i32, wy as i32) { self.last_failed = None; }
+        lap(10); let shown = self.layer.present(wx as i32, wy as i32); lap(11);
+        if shown { self.last_failed = None; }
         else if self.last_failed.is_none_or(|t| now - t > Duration::from_secs(1)) {
             // Windows refused the picture. Start again with a fresh window rather than leave a broken one up.
             self.last_failed = Some(now);

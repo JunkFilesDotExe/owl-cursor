@@ -55,9 +55,12 @@ impl Card {
     pub fn present(&mut self, x: i32, y: i32, w: u32, h: u32) -> bool {
         let Some(o) = &mut self.on else { return false }; o.frames += 1;
         let pretend = self.lose_after == Some(o.frames);
+        let t = super::probe::now();
         if pretend || o.sheet.show(&mut o.gpu, w, h, &self.list).is_err() { self.fail(); return false; }
         if o.frames == 3000 { self.losses = 0; } // it has been fine for a while
+        super::probe::add(7, t); let t = super::probe::now();
         unsafe { SetWindowPos(o.hwnd, null_mut(), x, y, w as i32, h as i32, SWP_NOZORDER | SWP_NOACTIVATE | SWP_NOREDRAW | SWP_NOOWNERZORDER | SWP_NOSENDCHANGING); }
+        super::probe::add(9, t);
         if !o.shown { unsafe { ShowWindow(o.hwnd, SW_SHOWNOACTIVATE); } o.shown = true; Layer::raise_window(o.hwnd, HWND_TOPMOST); }
         true
     }

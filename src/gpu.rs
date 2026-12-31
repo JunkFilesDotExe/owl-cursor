@@ -5,6 +5,7 @@ use windows::core::*;
 use windows::Win32::Foundation::*;
 use windows::Win32::Graphics::{Direct3D::*, Direct3D11::*, DirectComposition::*, Dxgi::{Common::*, *}};
 
+pub static PRESENT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
 type Res<T> = Result<T>;
 /// Compiled from `owl.hlsl`; see `tests/gpu.rs`.
 const VS: &[u8] = include_bytes!("owl.vs.bin");
@@ -143,6 +144,6 @@ impl Sheet {
     pub fn show(&mut self, g: &mut Gpu, w: u32, h: u32, s: &Shapes) -> Res<()> { unsafe {
         if (w, h) != self.size { self.chain.ResizeBuffers(0, w, h, DXGI_FORMAT_UNKNOWN, DXGI_SWAP_CHAIN_FLAG(0))?; self.size = (w, h); }
         let back: ID3D11Texture2D = self.chain.GetBuffer(0)?; g.draw(&back, w, h, s)?; drop(back);
-        self.chain.Present(0, DXGI_PRESENT(0)).ok()
+        let t = core::arch::x86_64::_rdtsc(); let r = self.chain.Present(0, DXGI_PRESENT(0)).ok(); PRESENT.fetch_add(core::arch::x86_64::_rdtsc() - t, std::sync::atomic::Ordering::Relaxed); r
     } }
 }
