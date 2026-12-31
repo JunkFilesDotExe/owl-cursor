@@ -113,3 +113,22 @@ fn where_icons_live() { unsafe {
     promote("1"); say("on the taskbar"); shoot("9-icon-shown"); promote("0"); say("behind the arrow"); println!("ICON Windows build: {}", String::from_utf8_lossy(&Command::new("cmd").args(["/c", "ver"]).output().unwrap().stdout).trim());
     Shell_NotifyIconW(NIM_DELETE, &n); DestroyWindow(w);
 } }
+
+fn picture(name: &str, (x, y, w, h): (i32, i32, i32, i32)) { shoot("tour"); let p = tiny_skia::Pixmap::load_png(PathBuf::from("target/shots/tour.png")).unwrap(); let mut c = tiny_skia::Pixmap::new(w as u32, h as u32).unwrap(); for j in 0..h { for i in 0..w { if let Some(q) = p.pixel((x + i) as u32, (y + j) as u32) { c.pixels_mut()[(j * w + i) as usize] = q; } } } for (i, x) in c.encode_png().unwrap().chunks(1500).enumerate() { println!("PNG {name} {i:03} {}", x.iter().map(|b| format!("{b:02x}")).collect::<String>()); } }
+/// Only for a machine that is thrown away afterwards: moves the taskbar around and restarts Explorer.
+#[test]
+fn taskbar_tour() {
+    let _desk = DESK.lock().unwrap_or_else(|e| e.into_inner()); let ps = |s: &str| { let o = Command::new("powershell").args(["-NoProfile", "-Command", s]).output().unwrap(); String::from_utf8_lossy(&o.stdout).trim().to_string() };
+    let ten = !ps("(Get-CimInstance Win32_OperatingSystem).BuildNumber").starts_with("26"); println!("ICON {}", ps("(Get-CimInstance Win32_OperatingSystem).Caption + ' ' + (Get-CimInstance Win32_OperatingSystem).BuildNumber"));
+    let set = |side: u8, hides: bool, all: bool| { ps(&format!("$k='HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\StuckRects3'; $v=(Get-ItemProperty $k).Settings; $v[12]={side}; $v[8]={}; Stop-Process -Name explorer -Force; Set-ItemProperty $k Settings $v; New-Item -Force 'HKCU:\\Software\\Classes\\Local Settings\\Software\\Microsoft\\Windows\\CurrentVersion\\TrayNotify' | Out-Null; Set-ItemProperty 'HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\Explorer' EnableAutoTray {} -Type DWord; Start-Sleep 1; if (-not (Get-Process explorer -ErrorAction SilentlyContinue)) {{ Start-Process explorer }}", if hides { 3 } else { 2 }, if all { 0 } else { 1 })); nap(7000); };
+    let (w, h) = unsafe { (GetSystemMetrics(SM_CXSCREEN), GetSystemMetrics(SM_CYSCREEN)) };
+    let tour: &[(&str, u8, bool, bool)] = if ten { &[("bottom", 3, false, true), ("bottom-hidden", 3, false, false), ("left", 0, false, true), ("top", 1, false, true), ("right", 2, false, true), ("autohide", 3, true, true)] } else { &[("bottom-hidden", 3, false, false), ("bottom", 3, false, true), ("autohide", 3, true, false)] };
+    for (name, side, hides, all) in tour {
+        set(*side, *hides, *all); let home = Home::new(name, ""); if !ten { ps("Remove-Item -Recurse 'HKCU:\\Control Panel\\NotifyIconSettings\\*' -ErrorAction SilentlyContinue"); }
+        if !ten && *all { let mut c = home.start(); nap(3500); quit(); let _ = c.wait(); println!("ICON promote: {}", ps("Get-ChildItem 'HKCU:\\Control Panel\\NotifyIconSettings' | Where-Object { $_.GetValue('ExecutablePath') -like '*my owl.exe' } | ForEach-Object { Set-ItemProperty -Path $_.PSPath -Name IsPromoted -Value 1 -Type DWord; 'set' }")); fs::write(home.dir.join("OwlCursor/settings.txt"), "greeted=yes\r\nlanguage=en\r\n").unwrap(); }
+        let mut owl = home.start(); let p = sign_planted(&home); nap(600); let id = NOTIFYICONIDENTIFIER { cbSize: size_of::<NOTIFYICONIDENTIFIER>() as u32, hWnd: find("OwlCursorHost"), uID: 1, guidItem: unsafe { std::mem::zeroed() } }; let mut r = unsafe { std::mem::zeroed::<RECT>() }; let hr = unsafe { Shell_NotifyIconGetRect(&id, &mut r) };
+        let mut wa = unsafe { std::mem::zeroed::<RECT>() }; unsafe { SystemParametersInfoW(SPI_GETWORKAREA, 0, (&raw mut wa).cast(), 0); }
+        println!("ICON {name}: answer {hr:#x}, {}..{} x {}..{}; work area {}..{} x {}..{} of {w} x {h}; the sign is at {p:?}", r.left, r.right, r.top, r.bottom, wa.left, wa.right, wa.top, wa.bottom);
+        picture(&format!("tour-{}-{name}", if ten { "10" } else { "11" }), ((p.0 - 150).clamp(0, w - 340), (p.1 - 130).clamp(0, h - 210), 340, 210)); quit(); let _ = owl.wait(); let _ = fs::remove_dir_all(&home.dir);
+    }
+}
