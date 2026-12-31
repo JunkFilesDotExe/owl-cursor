@@ -39,7 +39,13 @@ Right-click the owl's icon near the clock for:
 
 Can't find the icon? Start `owl-cursor.exe` again and the settings open.
 
-Every click goes through the owl to whatever is under it. The owl steps aside for full-screen games. It never uses the network. It cannot tell what you type: it only sees the time of the latest input, never which key, and stores none of it. If you set a shortcut, Windows tells it when that one combination is pressed, and nothing else. It keeps one file, `%APPDATA%\OwlCursor\settings.txt`.
+Every click goes through the owl to whatever is under it. The owl steps aside for full-screen games. It cannot tell what you type: it only sees the time of the latest input, never which key, and stores none of it. If you set a shortcut, Windows tells it when that one combination is pressed, and nothing else. It keeps one file, `%APPDATA%\OwlCursor\settings.txt`.
+
+## Updates
+
+About once a day the owl asks GitHub for the number of the newest version. When there is one, it plants a small sign by its icon near the clock. Click the sign to update. If you leave it, the owl takes the sign away and carries a letter instead, and the update waits at the top of the icon's menu.
+
+Nothing is installed without your click, and only programs signed with [the owner's key](docs/signing-key.md) are accepted. The request holds nothing about you or your PC. GitHub sees the address it comes from, as with any download. You can switch the whole thing off in the settings; then the owl never uses the network.
 
 If the arrow ever stays hidden, start the owl again and quit it from its menu, or sign out and in.
 
