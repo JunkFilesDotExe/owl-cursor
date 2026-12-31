@@ -15,6 +15,9 @@ jobs:
         env: { RUSTFLAGS: "-C target-feature=+crt-static" }
       - run: cargo test --release --locked -- --nocapture
         env: { RUSTFLAGS: "-C target-feature=+crt-static" }
+      # In a folder of its own: this build takes its key from the test, and must never be mistaken for the real one.
+      - run: cargo test --release --locked --features test-updates --target-dir target/updates --test updater -- --nocapture --test-threads=1
+        env: { RUSTFLAGS: "-C target-feature=+crt-static" }
       - name: Compile the shaders afresh and show them if they changed
         if: always()
         shell: pwsh
