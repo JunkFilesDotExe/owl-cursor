@@ -14,7 +14,7 @@ pub const CLASS: &str = "OwlCursorCard";
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum State { Off, Starting, On, None, Lost }
 pub struct Card { pub state: State, on: Option<On>, coming: Option<Receiver<Result<Gpu, ()>>>, again: Instant, losses: u32, software: bool, lose_after: Option<u32>, pub list: Shapes }
-struct On { sheet: Sheet, gpu: Gpu, hwnd: HWND, shown: bool, frames: u32 }
+struct On { sheet: Sheet, gpu: Gpu, hwnd: HWND, shown: bool, frames: u32, at: (i32, i32, u32, u32) }
 impl Drop for On { fn drop(&mut self) { unsafe { DestroyWindow(self.hwnd); } } }
 
 impl Card {
@@ -57,7 +57,10 @@ impl Card {
         let pretend = self.lose_after == Some(o.frames);
         if pretend || o.sheet.show(&mut o.gpu, w, h, &self.list).is_err() { self.fail(); return false; }
         if o.frames == 3000 { self.losses = 0; } // it has been fine for a while
-        unsafe { SetWindowPos(o.hwnd, null_mut(), x, y, w as i32, h as i32, SWP_NOZORDER | SWP_NOACTIVATE | SWP_NOREDRAW | SWP_NOOWNERZORDER | SWP_NOSENDCHANGING); }
+        if o.at != (x, y, w, h) {
+            let keep = if (o.at.2, o.at.3) == (w, h) { SWP_NOSIZE } else { 0 }; o.at = (x, y, w, h);
+            unsafe { SetWindowPos(o.hwnd, null_mut(), x, y, w as i32, h as i32, keep | SWP_NOZORDER | SWP_NOACTIVATE | SWP_NOREDRAW | SWP_NOCOPYBITS | SWP_NOOWNERZORDER | SWP_NOSENDCHANGING); }
+        }
         if !o.shown { unsafe { ShowWindow(o.hwnd, SW_SHOWNOACTIVATE); } o.shown = true; Layer::raise_window(o.hwnd, HWND_TOPMOST); }
         true
     }
@@ -68,7 +71,7 @@ impl On {
         let hwnd = CreateWindowExW(ex, wide(CLASS).as_ptr(), wide("Owl Cursor").as_ptr(), WS_POPUP, 0, 0, w as i32, h as i32, null_mut(), null_mut(), inst, null_mut());
         if hwnd.is_null() { return None; }
         SetLayeredWindowAttributes(hwnd, 0, 255, LWA_ALPHA);
-        match Sheet::new(&gpu, hwnd as isize, w, h) { Ok(sheet) => Some(On { sheet, gpu, hwnd, shown: false, frames: 0 }), Err(_) => { DestroyWindow(hwnd); None } }
+        match Sheet::new(&gpu, hwnd as isize, w, h) { Ok(sheet) => Some(On { sheet, gpu, hwnd, shown: false, frames: 0, at: (0, 0, w, h) }), Err(_) => { DestroyWindow(hwnd); None } }
     }
 }
 
