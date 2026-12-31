@@ -1,7 +1,7 @@
 //! Choices from the tray menu and the settings window, kept in %APPDATA%\OwlCursor\settings.txt, and the optional autostart entry.
 use super::lang::CHOICES;
 use owl::{update::Version, Theme};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use windows_sys::Win32::System::Registry::*;
 
 pub const SIZES: [(&str, f32); 4] = [("Small", 0.55), ("Medium", 0.74), ("Large", 1.0), ("Huge", 1.5)];
@@ -11,13 +11,14 @@ pub const THEMES: [(&str, Theme); 3] = [("Midnight", Theme::Midnight), ("Tawny",
 pub struct Settings { pub theme: usize, pub scale: f32, pub hide_arrow: bool, pub yarn: bool, pub greeted: bool, pub lang: usize, pub fast: bool, pub smooth: bool, pub card: bool, pub keys: [u16; 2],
     /// When the updater last had an answer (seconds since 1970), what it found, and which version's sign has stood.
     pub check_updates: bool, pub update_checked: u64, pub update_found: Option<Version>, pub update_shown: Option<Version>, pub update_letter: u64,
+    /** Has the choice between installing and just running been made, and has the sign "I live here!" stood? */ pub settled: bool, pub shown_home: bool,
     pub holidays: bool, /** The settings as ordinary Windows controls, for a PC whose web view makes trouble. Only in the file. */ pub plain: bool, /** The last year whose beginning was celebrated. */ pub celebrated: u32 }
 const PRETEND: bool = cfg!(feature = "pretend-holidays"); // a party that was only tried out must not count
 const KEYS: [&str; 2] = ["pause_shortcut", "trick_shortcut"];
 fn path() -> Option<PathBuf> { Some(PathBuf::from(std::env::var_os("APPDATA")?).join("OwlCursor").join("settings.txt")) }
 impl Settings {
     pub fn load() -> Settings {
-        let mut s = Settings { theme: 0, scale: SIZES[1].1, hide_arrow: false, yarn: false, greeted: false, lang: 0, fast: false, smooth: false, card: false, keys: [0; 2], check_updates: true, update_checked: 0, update_found: None, update_shown: None, update_letter: 0, holidays: true, plain: false, celebrated: 0 };
+        let mut s = Settings { theme: 0, scale: SIZES[1].1, hide_arrow: false, yarn: false, greeted: false, lang: 0, fast: false, smooth: false, card: false, keys: [0; 2], check_updates: true, update_checked: 0, update_found: None, update_shown: None, update_letter: 0, holidays: true, settled: false, shown_home: false, plain: false, celebrated: 0 };
         let text = path().and_then(|p| std::fs::read_to_string(p).ok()).unwrap_or_default();
         for (k, v) in text.lines().filter_map(|l| l.split_once('=')) {
             let (k, v) = (k.trim(), v.trim());
@@ -27,7 +28,7 @@ impl Settings {
                 "size" => if let Some(n) = SIZES.iter().find(|t| t.0.eq_ignore_ascii_case(v)).map(|t| t.1).or(v.trim_end_matches('%').parse::<f32>().ok().map(|p| p / 100.0)) { if n.is_finite() { s.scale = n.clamp(0.4, 2.0); } },
                 "high_performance" => s.fast = v == "yes", "full_rate_at_rest" => s.smooth = v == "yes", "graphics_card" => s.card = v == "yes",
                 "check_for_updates" => s.check_updates = v != "no", "update_checked" => s.update_checked = v.parse().unwrap_or(0), "update_found" => s.update_found = Version::parse(v), "update_shown" => s.update_shown = Version::parse(v), "update_letter" => s.update_letter = v.parse().unwrap_or(0),
-                "plain_settings" => s.plain = v == "yes", "holidays" => s.holidays = v != "no", "celebrated" => s.celebrated = if PRETEND { 0 } else { v.parse().unwrap_or(0) },
+                "settled" => s.settled = v == "yes", "shown_home" => s.shown_home = v == "yes", "plain_settings" => s.plain = v == "yes", "holidays" => s.holidays = v != "no", "celebrated" => s.celebrated = if PRETEND { 0 } else { v.parse().unwrap_or(0) },
                 k if KEYS.contains(&k) => s.keys[(k == KEYS[1]) as usize] = v.parse().unwrap_or(0),
                 "language" => s.lang = CHOICES.iter().position(|c| c.0 == v).unwrap_or(0),
                 "hide_arrow" => s.hide_arrow = v == "yes", "yarn" => s.yarn = v == "yes", "greeted" => s.greeted = v == "yes",
@@ -42,8 +43,8 @@ impl Settings {
         let yn = |b| if b { "yes" } else { "no" };
         let size = SIZES.iter().find(|t| (t.1 - self.scale).abs() < 0.004).map_or(format!("{:.0}%", self.scale * 100.0), |t| t.0.into());
         let real = !cfg!(feature = "pretend-update"); let ver = |v: Option<Version>| v.map_or(String::new(), |v| v.to_string());
-        format!("colour={}\r\nsize={}\r\nhide_arrow={}\r\nyarn={}\r\ngreeted={}\r\nlanguage={}\r\nhigh_performance={}\r\nfull_rate_at_rest={}\r\ngraphics_card={}\r\n{}={}\r\n{}={}\r\ncheck_for_updates={}\r\nupdate_checked={}\r\nupdate_found={}\r\nupdate_shown={}\r\nupdate_letter={}\r\nholidays={}\r\ncelebrated={}\r\n{}",
-            THEMES[self.theme].0, size, yn(self.hide_arrow), yn(self.yarn), yn(self.greeted), CHOICES[self.lang].0, yn(self.fast), yn(self.smooth), yn(self.card), KEYS[0], self.keys[0], KEYS[1], self.keys[1], yn(self.check_updates), self.update_checked, ver(self.update_found.filter(|_| real)), ver(self.update_shown.filter(|_| real)), if real { self.update_letter } else { 0 }, yn(self.holidays), if PRETEND { 0 } else { self.celebrated }, if self.plain { "plain_settings=yes\r\n" } else { "" })
+        format!("colour={}\r\nsize={}\r\nhide_arrow={}\r\nyarn={}\r\ngreeted={}\r\nlanguage={}\r\nhigh_performance={}\r\nfull_rate_at_rest={}\r\ngraphics_card={}\r\n{}={}\r\n{}={}\r\ncheck_for_updates={}\r\nupdate_checked={}\r\nupdate_found={}\r\nupdate_shown={}\r\nupdate_letter={}\r\nholidays={}\r\ncelebrated={}\r\nsettled={}\r\nshown_home={}\r\n{}",
+            THEMES[self.theme].0, size, yn(self.hide_arrow), yn(self.yarn), yn(self.greeted), CHOICES[self.lang].0, yn(self.fast), yn(self.smooth), yn(self.card), KEYS[0], self.keys[0], KEYS[1], self.keys[1], yn(self.check_updates), self.update_checked, ver(self.update_found.filter(|_| real)), ver(self.update_shown.filter(|_| real)), if real { self.update_letter } else { 0 }, yn(self.holidays), if PRETEND { 0 } else { self.celebrated }, yn(self.settled), yn(self.shown_home), if self.plain { "plain_settings=yes\r\n" } else { "" })
     }
 }
 pub fn write(text: &str) {
@@ -54,19 +55,24 @@ pub fn write(text: &str) {
 
 const RUN: &str = r"Software\Microsoft\Windows\CurrentVersion\Run";
 const NAME: &str = "OwlCursor";
-fn command() -> Vec<u16> { super::wide(&format!("\"{}\"", std::env::current_exe().map(|p| p.display().to_string()).unwrap_or_default())) }
 /// If the owl that made way was to start with Windows, this one does so in its place. Otherwise the old one would be back.
-pub fn move_autostart(from: &str) { if starts_with_windows(from) { set_autostart(true); } }
+/// The installed one keeps it: that is the one to stay, and it brings its own updates.
+pub fn take_over_autostart(from: &str) { if !super::install::place().is_some_and(|p| super::install::same(&p, Path::new(from))) { if let Ok(e) = std::env::current_exe() { move_autostart(from, &e); } } }
+pub fn move_autostart(from: &str, to: &Path) { if starts_with_windows(from) { start_with_windows(Some(to)); } }
+pub fn forget_autostart(exe: &str) { if starts_with_windows(exe) { start_with_windows(None); } }
+/// The settings file, when somebody leaves for good.
+pub fn forget() { if let Some(p) = path() { let _ = std::fs::remove_file(&p); if let Some(d) = p.parent() { let _ = std::fs::remove_dir(d); } } }
 pub fn autostart() -> bool { std::env::current_exe().is_ok_and(|p| starts_with_windows(&p.display().to_string())) }
 fn starts_with_windows(exe: &str) -> bool {
     let mut buf = [0u16; 1024]; let mut len = 2048u32;
     let ok = unsafe { RegGetValueW(HKEY_CURRENT_USER, super::wide(RUN).as_ptr(), super::wide(NAME).as_ptr(), RRF_RT_REG_SZ, std::ptr::null_mut(), buf.as_mut_ptr().cast(), &mut len) } == 0;
     ok && buf.starts_with(&super::wide(&format!("\"{exe}\"")))
 }
-pub fn set_autostart(on: bool) {
-    let (run, name, cmd) = (super::wide(RUN), super::wide(NAME), command());
-    unsafe {
-        if on { RegSetKeyValueW(HKEY_CURRENT_USER, run.as_ptr(), name.as_ptr(), REG_SZ, cmd.as_ptr().cast(), cmd.len() as u32 * 2); }
-        else { RegDeleteKeyValueW(HKEY_CURRENT_USER, run.as_ptr(), name.as_ptr()); }
-    }
+pub fn set_autostart(on: bool) { if let Ok(e) = std::env::current_exe() { start_with_windows(on.then_some(&e)); } }
+fn start_with_windows(exe: Option<&Path>) {
+    let (run, name) = (super::wide(RUN), super::wide(NAME));
+    unsafe { match exe {
+        Some(e) => { let cmd = super::wide(&format!("\"{}\"", e.display())); RegSetKeyValueW(HKEY_CURRENT_USER, run.as_ptr(), name.as_ptr(), REG_SZ, cmd.as_ptr().cast(), cmd.len() as u32 * 2); }
+        None => { RegDeleteKeyValueW(HKEY_CURRENT_USER, run.as_ptr(), name.as_ptr()); }
+    } }
 }

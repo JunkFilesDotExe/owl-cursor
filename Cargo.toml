@@ -24,6 +24,8 @@ pretend-update = []
 test-updates = []
 # Never in a release either: a clock that can be set, to see the holidays at any time.
 pretend-holidays = []
+# Nor this: the introduction can be played again from the icon's menu.
+try-out = []
 
 [dependencies]
 minisign-verify = "0.3"
@@ -32,7 +34,7 @@ tiny-skia = { version = "0.12", default-features = false, features = ["std", "si
 [target.'cfg(windows)'.dependencies]
 # Only the web view of Tauri: the rest would bring a second way of doing everything the owl does already.
 wry = { version = "0.58", optional = true, default-features = false, features = ["os-webview"] }
-windows = { version = "0.62", features = ["Win32_Foundation", "Win32_Graphics_Gdi", "Win32_Graphics_Direct3D", "Win32_Graphics_Direct3D11", "Win32_Graphics_Dxgi", "Win32_Graphics_Dxgi_Common", "Win32_Graphics_DirectComposition"] }
+windows = { version = "0.62", features = ["Win32_Foundation", "Win32_Graphics_Gdi", "Win32_Graphics_Direct3D", "Win32_Graphics_Direct3D11", "Win32_Graphics_Dxgi", "Win32_Graphics_Dxgi_Common", "Win32_Graphics_DirectComposition", "Win32_System_Com", "Win32_UI_Shell"] }
 windows-sys = { version = "0.61", features = [
   "Win32_Foundation", "Win32_Security", "Win32_Graphics_Gdi", "Win32_Graphics_Dwm", "Win32_System_LibraryLoader",
   "Win32_System_Threading", "Win32_System_SystemInformation", "Win32_Networking_WinHttp", "Win32_System_Registry", "Win32_Globalization", "Win32_System_Diagnostics_Debug", "Win32_System_Kernel",
