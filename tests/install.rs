@@ -19,6 +19,8 @@ fn until(what: &str, s: u64, mut f: impl FnMut() -> bool) { let t = Instant::now
 /// Somebody is there: the owl does not perform for an empty room.
 fn fidget(n: i32) { unsafe { let (w, h) = (GetSystemMetrics(SM_CXSCREEN), GetSystemMetrics(SM_CYSCREEN)); let i = INPUT { r#type: INPUT_MOUSE, Anonymous: INPUT_0 { mi: MOUSEINPUT { dx: ((w / 2 + n / 8 % 2 * 2) * 65536 + 32768) / w, dy: (h / 2 * 65536 + 32768) / h, mouseData: 0, dwFlags: MOUSEEVENTF_MOVE | MOUSEEVENTF_ABSOLUTE, time: 0, dwExtraInfo: 0 } } }; SendInput(1, &i, size_of::<INPUT>() as i32); } }
 fn settings_open() -> bool { shown("OwlCursorPage") || shown("OwlCursorSettings") }
+/// Can the middle of the settings be seen, or is something in front of them? The owl lets everything through.
+fn in_front() -> bool { unsafe { let h = [find("OwlCursorPage"), find("OwlCursorSettings")].into_iter().find(|h| !h.is_null()).unwrap(); let mut r: RECT = std::mem::zeroed(); GetWindowRect(h, &mut r); [(4, 2), (2, 4), (4, 6), (6, 4)].iter().all(|(x, y)| GetAncestor(WindowFromPoint(POINT { x: r.left + (r.right - r.left) * x / 8, y: r.top + (r.bottom - r.top) * y / 8 }), GA_ROOT) == h) } }
 fn close_settings() { for c in ["OwlCursorPage", "OwlCursorSettings"] { if !find(c).is_null() { close(c); } } }
 /// How wide the owl's own window is: it needs far more room for a party.
 fn width() -> i32 { unsafe { let h = FindWindowW(wide("OwlCursorLayer").as_ptr(), wide("Owl Cursor").as_ptr()); let mut r: RECT = std::mem::zeroed(); GetWindowRect(h, &mut r); r.right - r.left } }
@@ -114,7 +116,7 @@ fn comes_after_the_released_ones() {
         println!("--- {}", old.file_name().unwrap().display()); let mut h = Home::new("greeted=yes\nlanguage=en\ncolour=snowy\ncheck_for_updates=no\nupdate_found=1.8.0\n"); let exe = h.dir.join("my owl.exe"); std::fs::copy(&old, &exe).unwrap();
         let mut one = h.run(&exe, &[]); until("the old owl", 10, || pid() == one.id()); nap(1500); std::fs::rename(&exe, h.dir.join("my owl.exe.old")).unwrap(); std::fs::copy(env!("CARGO_BIN_EXE_owl-cursor"), &exe).unwrap();
         let two = h.run(&exe, &["--after", &one.id().to_string()]); close("OwlCursorHost"); until("the old one leaves", 15, || one.try_wait().unwrap().is_some()); until("the new one runs", 15, || pid() == two.id()); h.first = Some(two);
-        until("the settings open by themselves", 30, settings_open); assert!(!h.dir.join("my owl.exe.old").exists()); nap(500); close_settings(); until("the sign", 30, || shown("OwlCursorSign")); until("it is taken away again", 60, || h.has("shown_home=yes") && !shown("OwlCursorSign")); assert!(h.has("colour=Snowy"));
+        until("the settings open by themselves", 30, settings_open); nap(400); assert!(in_front(), "the settings are behind something"); assert!(!h.dir.join("my owl.exe.old").exists()); nap(500); close_settings(); until("the sign", 30, || shown("OwlCursorSign")); until("it is taken away again", 60, || h.has("shown_home=yes") && !shown("OwlCursorSign")); assert!(h.has("colour=Snowy"));
         close("OwlCursorHost"); until("it leaves", 10, || pid() == 0); let again = h.run(&exe, &[]); until("it runs again", 10, || pid() == again.id()); for n in 0..160 { fidget(n); nap(25); assert!(!settings_open() && !shown("OwlCursorSign"), "once is enough"); } let _ = h.first.replace(again).map(|mut c| c.wait());
     }
 }
