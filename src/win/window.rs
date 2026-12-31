@@ -16,7 +16,7 @@ const TBM_GETPOS: u32 = WM_USER; // missing from windows-sys
 const COLOUR: i32 = 10; const SIZE_BAR: i32 = 11; const LANGUAGE: i32 = 12; const FAST: i32 = 13; const YARN: i32 = 14; const HIDE: i32 = 15; const AUTO: i32 = 16; const CARD: i32 = 17; const SMOOTH: i32 = 18; const CHECK: i32 = 19; const HOLIDAYS: i32 = 32; const CHECK_NOTE: i32 = 33; const CHECK_NOW: i32 = 34;
 const KEY: i32 = 20; const FREE: i32 = 42; const DISTANCE: i32 = 40; const SIDE: i32 = 41; const NOTE: i32 = 30; const COST: i32 = 31;
 /// Layout, in units of 1/96 inch.
-const STRIP: i32 = 190; const WIDE: i32 = 560; const TALL: i32 = 684;
+const STRIP: i32 = 190; const WIDE: i32 = 560; const TALL: i32 = 692;
 
 pub struct Panel { pub hwnd: HWND, dpi: i32, fonts: [HFONT; 2], look: (f32, f32), born: Instant, focus: HWND, pix: Pixmap, dc: HDC, bmp: HBITMAP, bits: *mut u8, pose: [f32; N], drawn: Option<Look>, on_card: bool, list: owl::shapes::Shapes }
 impl Drop for Panel { fn drop(&mut self) { unsafe { for f in self.fonts { DeleteObject(f); } DeleteDC(self.dc); if !self.bmp.is_null() { DeleteObject(self.bmp); } } } }
@@ -127,12 +127,12 @@ impl App {
         };
         let (label, button, combo) = (wide("STATIC"), wide("BUTTON"), wide("COMBOBOX"));
         let (x, x2, w, w2) = (STRIP + 24, STRIP + 142, WIDE - STRIP - 48, WIDE - STRIP - 142 - 24);
-        let mut y = 22;
+        let mut y = 16;
         for (i, name, choices) in [(COLOUR, words.colour, &words.themes[..]), (LANGUAGE, words.language, &[words.automatic, "English", "Русский"][..])] {
             put(label.as_ptr(), name, 0, (x, y + 4, 116, 20), -1, false);
             let c = put(combo.as_ptr(), name, WS_TABSTOP | WS_VSCROLL | CBS_DROPDOWNLIST as u32, (x2, y, w2, 200), i, false);
             for s in choices { SendMessageW(c, CB_ADDSTRING, 0, wide(s).as_ptr() as LPARAM); }
-            y += 34;
+            y += 31;
         }
         put(label.as_ptr(), words.size, 0, (x, y + 4, 90, 20), -1, false);
         put(label.as_ptr(), "", 0, (x2 + w2 - 40, y + 4, 40, 20), SIZE_BAR + 100, false);
@@ -153,8 +153,8 @@ impl App {
         put(label.as_ptr(), words.smooth_note, 0, (x + 17, y + 21, w - 17, 34), NOTE, false); y += 56;
         put(button.as_ptr(), words.card, check, (x, y, w, 20), CARD, false);
         put(label.as_ptr(), "", 0x80 /* a card may have an & in its name */, (x + 17, y + 21, w - 17, 34), COST, false); y += 58;
-        for (i, name) in [(YARN, words.yarn), (FREE, words.free), (HIDE, words.hide_arrow), (AUTO, words.autostart)] { put(button.as_ptr(), name, check, (x, y, w, 20), i, false); y += 24; }
-        put(button.as_ptr(), words.holidays, check, (x, y, w, 20), HOLIDAYS, false); put(label.as_ptr(), words.holidays_note, 0, (x + 17, y + 21, w - 17, 18), NOTE, false); y += 43;
+        for (i, name) in [(YARN, words.yarn), (FREE, words.free), (HIDE, words.hide_arrow), (AUTO, words.autostart)] { put(button.as_ptr(), name, check, (x, y, w, 20), i, false); y += 23; }
+        put(button.as_ptr(), words.holidays, check, (x, y, w, 20), HOLIDAYS, false); y += 24;
         put(button.as_ptr(), words.check, check, (x, y, w - 96, 20), CHECK, false); put(label.as_ptr(), words.check_note, 0, (x + 17, y + 21, w - 17, 18), CHECK_NOTE, false); put(button.as_ptr(), words.check_now, WS_TABSTOP | BS_PUSHBUTTON as u32, (x + w - 88, y - 4, 88, 24), CHECK_NOW, false); y += 43;
         y += 6;
         put(label.as_ptr(), words.keys, 0, (x, y, w, 20), -1, true); y += 26;

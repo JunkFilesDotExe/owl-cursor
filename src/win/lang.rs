@@ -23,7 +23,7 @@ pub struct Words {
     pub home: &'static str, pub home_hot: &'static str, pub install: &'static str, pub leave: &'static str, pub leave_settings: &'static str, pub leave_yes: &'static str, pub leave_no: &'static str,
     pub distance: &'static str, pub side: &'static str, pub on_arrow: &'static str, pub sides: [&'static str; 8],
     pub free: &'static str, pub come_here: &'static str, pub let_go: &'static str,
-    pub holidays: &'static str, pub holidays_note: &'static str,
+    pub holidays: &'static str,
 }
 const EN: Words = Words {
     paused: "paused",
@@ -39,7 +39,7 @@ const EN: Words = Words {
     home: "I live here!", home_hot: "Settings", install: "Install", leave: "Remove the owl from this PC?", leave_settings: "Delete my settings too", leave_yes: "Remove", leave_no: "Keep it",
     distance: "Distance from arrow", side: "Side", on_arrow: "On the arrow", sides: ["Above", "Upper right", "Right", "Lower right", "Below", "Lower left", "Left", "Upper left"],
     free: "Free owl (it lives on the desktop)", come_here: "Come here", let_go: "Off you go",
-    holidays: "Holidays", holidays_note: "A hat in winter, and a party at New Year.",
+    holidays: "Holidays",
 };
 const RU: Words = Words {
     paused: "на паузе",
@@ -55,7 +55,7 @@ const RU: Words = Words {
     home: "Я живу здесь!", home_hot: "Настройки", install: "Установить", leave: "Удалить сову с этого компьютера?", leave_settings: "Удалить и мои настройки", leave_yes: "Удалить", leave_no: "Оставить",
     distance: "До стрелки", side: "Сторона", on_arrow: "На стрелке", sides: ["Сверху", "Справа сверху", "Справа", "Справа снизу", "Снизу", "Слева снизу", "Слева", "Слева сверху"],
     free: "Вольная сова (живёт на рабочем столе)", come_here: "Лети сюда", let_go: "Лети гуляй",
-    holidays: "Праздники", holidays_note: "Зимой шапка, а в Новый год вечеринка.",
+    holidays: "Праздники",
 };
 impl Lang {
     pub fn words(self) -> &'static Words { match self { Lang::En => &EN, Lang::Ru => &RU } }

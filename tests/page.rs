@@ -60,15 +60,15 @@ mod desktop {
     fn everything_on_it_works() {
         let _desk = DESK.lock().unwrap_or_else(|e| e.into_inner()); let h = Home::new("");
         println!("the page was there after {:?}", open()); nap(1500); shoot("owl"); nap(300);
-        click(590, 150); h.soon("colour=Tawny"); click(810, 252); let size = || std::fs::read_to_string(h.1.join("OwlCursor/settings.txt")).unwrap_or_default().lines().find_map(|l| l.strip_prefix("size=").and_then(|s| s.strip_suffix('%')?.parse::<i32>().ok())); until("the size", 4, || size().is_some_and(|s| (180..200).contains(&s))); 
+        click(590, 150); h.soon("colour=Tawny"); click(810, 262); let size = || std::fs::read_to_string(h.1.join("OwlCursor/settings.txt")).unwrap_or_default().lines().find_map(|l| l.strip_prefix("size=").and_then(|s| s.strip_suffix('%')?.parse::<i32>().ok())); until("the size", 4, || size().is_some_and(|s| (180..200).contains(&s))); 
         // The round control: a click on the ring, the arrow keys, and then the slider for the distance.
-        click(438, 348); h.soon("side=90"); h.soon("distance=30"); keys(&[VK_RIGHT]); h.soon("side=95"); keys(&[VK_PRIOR]); h.soon("side=135"); click(700, 377); until("the distance", 4, || h.has("distance=100") || h.has("distance=95") || h.has("distance=105")); shoot("place");
-        click(816, 457); h.soon("yarn=yes"); nap(600); shoot("tawny");
-        click(590, 42); nap(300); shoot("computer"); click(790, 163); h.soon("language=ru"); nap(300); shoot("russian"); click(718, 163); h.soon("language=en");
+        click(524, 42); nap(300); shoot("behaviour"); click(438, 236); h.soon("side=90"); h.soon("distance=30"); keys(&[VK_RIGHT]); h.soon("side=95"); keys(&[VK_PRIOR]); h.soon("side=135"); click(700, 266); until("the distance", 4, || h.has("distance=100") || h.has("distance=95") || h.has("distance=105")); shoot("place");
+        click(816, 345); h.soon("yarn=yes"); nap(600); shoot("tawny");
+        click(656, 42); nap(300); shoot("computer"); click(790, 152); h.soon("language=ru"); nap(300); shoot("russian"); click(718, 152); h.soon("language=en");
         // A shortcut: the letter alone gets Ctrl and Alt.
-        click(735, 237); shoot("press"); keys(&[0x50]); h.soon(&format!("pause_shortcut={}", 0x50 | 6 << 8)); click(735, 299); keys(&[VK_CONTROL, VK_SHIFT, 0x54]); h.soon(&format!("trick_shortcut={}", 0x54 | 3 << 8)); shoot("keys");
-        click(826, 237); h.soon("pause_shortcut=0");
-        click(765, 42); nap(300); click(816, 112); h.soon("high_performance=yes"); nap(1500); shoot("drawing");
+        click(735, 223); shoot("press"); keys(&[0x50]); h.soon(&format!("pause_shortcut={}", 0x50 | 6 << 8)); click(735, 281); keys(&[VK_CONTROL, VK_SHIFT, 0x54]); h.soon(&format!("trick_shortcut={}", 0x54 | 3 << 8)); shoot("keys");
+        click(826, 223); h.soon("pause_shortcut=0");
+        click(788, 42); nap(300); click(816, 112); h.soon("high_performance=yes"); nap(1500); shoot("drawing");
         // A second start brings it to the front instead of making another.
         let mut two = Command::new(env!("CARGO_BIN_EXE_owl-cursor")).env("APPDATA", &h.1).spawn().unwrap(); let _ = two.wait(); nap(800); assert!(page().is_some() && find("OwlCursorSettings").is_null()); close(); drop(h);
     }
