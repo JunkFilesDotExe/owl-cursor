@@ -157,6 +157,7 @@ fn whole_program() {
     let click = |h: HWND, right: i32| { let mut r = RECT { left: 0, top: 0, right: 0, bottom: 0 }; unsafe { GetWindowRect(h, &mut r); } go(if right > 0 { r.right - right } else { r.left + 8 }, (r.top + r.bottom) / 2); nap(120); mouse(MOUSEEVENTF_LEFTDOWN, 0, 0, 0); nap(40); mouse(MOUSEEVENTF_LEFTUP, 0, 0, 0); nap(250); };
     assert!(!panel().is_null() && unsafe { IsWindowVisible(panel()) } != 0, "no settings window"); shoot(&shots, "4-settings-ru");
     click(kid(13), 0); wait_for("high performance to be saved", 2000, || saved("high_performance=yes"));
+    assert!(saved("full_rate_at_rest=no")); click(kid(18), 0); wait_for("full rate at rest to be saved", 2000, || saved("full_rate_at_rest=yes"));
     click(kid(11), 20); wait_for("the size to be saved", 2000, || !saved("size=Medium"));
     let pick = |i: i32, n: usize| unsafe { SendMessageW(kid(i), CB_SETCURSEL, n, 0); PostMessageW(panel(), WM_COMMAND, (i as usize) | (CBN_SELCHANGE as usize) << 16, kid(i) as LPARAM); nap(400); };
     pick(10, 1); wait_for("the colour to be saved", 2000, || saved("colour=Tawny"));

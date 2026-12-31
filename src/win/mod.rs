@@ -28,7 +28,7 @@ const HOST_CLASS: &str = "OwlCursorHost";
 const ROOMY: f32 = 1.0e6;
 
 mod id {
-    pub const PAUSE: usize = 1; pub const YARN: usize = 2; pub const HIDE_ARROW: usize = 3; pub const AUTOSTART: usize = 4; pub const QUIT: usize = 5; pub const FAST: usize = 6; pub const SETTINGS: usize = 7; pub const CARD: usize = 8;
+    pub const PAUSE: usize = 1; pub const YARN: usize = 2; pub const HIDE_ARROW: usize = 3; pub const AUTOSTART: usize = 4; pub const QUIT: usize = 5; pub const FAST: usize = 6; pub const SETTINGS: usize = 7; pub const CARD: usize = 8; pub const SMOOTH: usize = 9;
     pub const THEME: usize = 100; pub const SIZE: usize = 200; pub const TRICK: usize = 300; pub const LANG: usize = 400;
 }
 
@@ -129,7 +129,7 @@ pub fn main() {
         let mut msg: MSG = std::mem::zeroed();
         'run: loop {
             let a = &mut *APP;
-            let idle = if a.away || a.paused { 250 } else if a.owl.asleep() { 60 } else if a.owl.calm() && a.yarn_still() && !a.set.fast { 33 } else { 0 };
+            let idle = if a.away || a.paused { 250 } else if a.set.smooth { 0 } else if a.owl.asleep() { 60 } else if a.owl.calm() && a.yarn_still() && !a.set.fast { 33 } else { 0 };
             let moving = idle == 0;
             if moving != ANIMATING.swap(moving, Relaxed) && moving { pacer.thread().unpark(); }
             // A gaming mouse sends a thousand messages a second or more. Waking up for each costs more than drawing the
@@ -424,7 +424,7 @@ impl App {
             id::YARN => { self.set.yarn = !self.set.yarn; self.apply_toys(); }
             id::HIDE_ARROW => self.set.hide_arrow = !self.set.hide_arrow,
             id::AUTOSTART => settings::set_autostart(!settings::autostart()),
-            id::FAST => self.set.fast = !self.set.fast,
+            id::FAST => self.set.fast = !self.set.fast, id::SMOOTH => self.set.smooth = !self.set.smooth,
             id::CARD => { self.set.card = !self.set.card; self.card.stop(); }
             id::SETTINGS => { self.open_panel(); return; }
             id::QUIT => PostQuitMessage(0),

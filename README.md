@@ -32,7 +32,7 @@ Right-click the owl's icon near the clock for:
 - **Hide the arrow:** the owl becomes the pointer, and a small orange dot marks the exact click point
 - **Start with Windows:** off unless you turn it on
 - **Language:** follows Windows, or pick English or Russian
-- **Settings:** all of this in one window, plus any size from 40% to 200%, shortcuts for pausing and for a trick, and a trial of drawing with the graphics card
+- **Settings:** all of this in one window, plus any size from 40% to 200%, full frame rate even when the owl rests or sleeps, shortcuts for pausing and for a trick, and a trial of drawing with the graphics card
 - **Pause** and **Quit**
 
 Can't find the icon? Start `owl-cursor.exe` again and the settings open.
