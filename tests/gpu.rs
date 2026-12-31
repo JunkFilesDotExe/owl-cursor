@@ -49,3 +49,20 @@ fn same_picture() {
     println!("at most {most} shapes; the worst picture is off by {:.2}% ({})", worst.0, worst.1);
     assert!(worst.0 < 1.0, "the card draws a different owl");
 }
+
+/// What drawing costs the program's own thread, both ways. The software renderer works on other threads, as a real
+/// card would work on its own, so this part of the comparison holds without one.
+#[test]
+fn what_it_saves() {
+    use windows::Win32::System::{Threading::GetCurrentThread, WindowsProgramming::QueryThreadCycleTime};
+    let cycles = || unsafe { let mut n = 0; let _ = QueryThreadCycleTime(GetCurrentThread(), &mut n); n };
+    let per_us = { let (a, t) = (unsafe { core::arch::x86_64::_rdtsc() }, std::time::Instant::now()); std::thread::sleep(std::time::Duration::from_millis(100)); (unsafe { core::arch::x86_64::_rdtsc() } - a) as f64 / t.elapsed().as_secs_f64() / 1e6 };
+    let mut g = Gpu::new(0, true).expect("a software device"); let mut l = Shapes::default();
+    for (name, k) in [("Medium, 100% scaling", 0.74f32), ("Large, 150% scaling", 1.5), ("Huge, 200% scaling", 3.0)] {
+        let (left, top) = ((REACH.0 * k).ceil(), (REACH.1 * k).ceil()); let (w, h) = (left as u32 * 2, (top + REACH.2 * k).ceil() as u32); let mut p = Pixmap::new(w, h).unwrap();
+        let mut x = REST; let n = 120; let mut turn = |i: i32| { x[YAW] = i as f32 * 0.05; x[HYAW] = x[YAW]; x[LOPEN] = 0.8; x };
+        let c = cycles(); for i in 0..n { let x = turn(i); p.data_mut().fill(0); draw_owl(&mut Canvas { px: &mut p, ox: left, oy: top, k, alpha: 1.0 }, &x, Theme::Midnight, &[]); } let a = cycles() - c;
+        let c = cycles(); let mut asleep = 0; for i in 0..n { let x = turn(i); list_owl(&mut l, (w, h), (left, top, k), &x, Theme::Midnight, &[], None); g.rehearse(w, h, &l).unwrap(); let r = cycles(); std::thread::sleep(std::time::Duration::from_millis(4)); asleep += cycles() - r; } let b = cycles() - c - asleep;
+        let us = |c: u64| c as f64 / per_us / n as f64; println!("SAVES {name}: {:.0} us a frame drawing it, {:.0} us handing it to a card ({} shapes)", us(a), us(b), l.list.len());
+    }
+}

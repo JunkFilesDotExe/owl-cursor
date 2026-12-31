@@ -88,13 +88,17 @@ impl Gpu {
         c.OMSetRenderTargets(None, None); self.clocks.stop(c);
         Ok(())
     }
+    /// Everything that `Sheet::show` does short of showing it, for measuring.
+    pub fn rehearse(&mut self, w: u32, h: u32, s: &Shapes) -> Res<()> { unsafe { let t = self.texture(w, h, D3D11_USAGE_DEFAULT, D3D11_BIND_RENDER_TARGET.0 as u32, 0)?; self.draw(&t, w, h, s)?; self.ctx.Flush(); Ok(()) } }
     /// Milliseconds the card itself spent on a recent frame, if it says.
     pub fn busy(&self) -> Option<f32> { self.clocks.last }
 
+    unsafe fn texture(&self, w: u32, h: u32, usage: D3D11_USAGE, bind: u32, cpu: u32) -> Res<ID3D11Texture2D> {
+        let mut t = None; self.dev.CreateTexture2D(&D3D11_TEXTURE2D_DESC { Width: w, Height: h, MipLevels: 1, ArraySize: 1, Format: DXGI_FORMAT_B8G8R8A8_UNORM, SampleDesc: DXGI_SAMPLE_DESC { Count: 1, Quality: 0 }, Usage: usage, BindFlags: bind, CPUAccessFlags: cpu, MiscFlags: 0 }, None, Some(&mut t))?; made(t)
+    }
     /// Draw into memory instead of a window: premultiplied RGBA, row by row.
     pub fn picture(&mut self, w: u32, h: u32, s: &Shapes) -> Res<Vec<u8>> { unsafe {
-        let texture = |usage, bind: u32, cpu: u32| { let mut t = None; self.dev.CreateTexture2D(&D3D11_TEXTURE2D_DESC { Width: w, Height: h, MipLevels: 1, ArraySize: 1, Format: DXGI_FORMAT_B8G8R8A8_UNORM, SampleDesc: DXGI_SAMPLE_DESC { Count: 1, Quality: 0 }, Usage: usage, BindFlags: bind, CPUAccessFlags: cpu, MiscFlags: 0 }, None, Some(&mut t))?; made(t) };
-        let (t, back) = (texture(D3D11_USAGE_DEFAULT, D3D11_BIND_RENDER_TARGET.0 as u32, 0)?, texture(D3D11_USAGE_STAGING, 0, D3D11_CPU_ACCESS_READ.0 as u32)?);
+        let (t, back) = (self.texture(w, h, D3D11_USAGE_DEFAULT, D3D11_BIND_RENDER_TARGET.0 as u32, 0)?, self.texture(w, h, D3D11_USAGE_STAGING, 0, D3D11_CPU_ACCESS_READ.0 as u32)?);
         self.draw(&t, w, h, s)?; self.ctx.CopyResource(&back, &t);
         let mut m = D3D11_MAPPED_SUBRESOURCE::default(); self.ctx.Map(&back, 0, D3D11_MAP_READ, 0, Some(&mut m))?;
         let mut out = Vec::with_capacity((w * h * 4) as usize);

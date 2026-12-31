@@ -52,9 +52,9 @@ float shows(Hide h, float2 p, bool seam) {
     // Look around for the nearest place where the part stops being allowed.
     float near = far;
     if (here.x < 0 || foot) {
-        [unroll] for (int i = 0; i < 16; i++) {
+        [loop] for (int i = 0; i < 16; i++) {
             float2 way = float2(cos(i * 0.39269908), sin(i * 0.39269908)), last = here; float from = 0;
-            [unroll] for (int j = 1; j <= 3; j++) {
+            [loop] for (int j = 1; j <= 3; j++) {
                 float to = far * j / 3; float2 there = ground(h, p + way * to);
                 if (there.x >= 0 && !foot) break;
                 if ((there.y > 0) != (last.y > 0)) { near = min(near, lerp(from, to, last.y / (last.y - there.y))); break; }
