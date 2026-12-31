@@ -10,6 +10,8 @@ use windows_sys::Win32::UI::{HiDpi::*, WindowsAndMessaging::*};
 
 /// Set by the main thread: somebody wants to know, and how big the owl is.
 pub static WANTED: AtomicBool = AtomicBool::new(false); pub static SCALE: AtomicU32 = AtomicU32::new(0);
+/// How long a look is good for, in milliseconds.
+pub static LASTS: AtomicU32 = AtomicU32::new(300);
 static SEEN: Mutex<Option<World>> = Mutex::new(None);
 /// What is new since the last call.
 pub fn news() -> Option<World> { SEEN.lock().unwrap_or_else(|e| e.into_inner()).take() }

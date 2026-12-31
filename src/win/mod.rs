@@ -426,6 +426,7 @@ impl App {
             let push = ((sx * nx + sy * ny) / dt.max(0.004)).clamp(0.0, 3500.0 * self.dpi) * 0.85 + 60.0 * self.dpi;
             let along = b.vx * nx + b.vy * ny;
             if push > along { b.vx += (push - along) * nx; b.vy += (push - along) * ny; }
+            if let Some(r) = self.free.roam.as_mut().filter(|r| r.kick) { r.kick = false; (b.vx, b.vy) = (nx * 420.0 * self.dpi, ny * 420.0 * self.dpi); }
             b.x += nx * (reach - d); b.y += ny * (reach - d);
         }
         let drag = (-1.5 * dt).exp(); b.vx *= drag; b.vy *= drag;
