@@ -88,6 +88,8 @@ pub struct Owl {
     pub mail: bool,
     /// It is snowing, and this much of it has settled.
     pub snows: bool, pub(crate) snow: f32, pub(crate) flake: f32,
+    /// How long the owl has been tangled in the string of lights.
+    pub(crate) tangled: Option<f32>, pub(crate) freed: bool,
     pub hat: Hat, pub(crate) party: Option<(Act, f32)>, pub(crate) says: f32,
     t: f32, seed: u32, started: bool,
 }
@@ -107,7 +109,7 @@ impl Owl {
             still: 0., next_fidget: 3.0, next_blink: 2.0, blink: 0., turns: 0., roll_dir: 1.0, held: 0., last: (0., 0.), drag: false,
             press_at: (0., 0.), pspeed: 0., stare: 0., run: (0., 0.), run_t: 0., sweeps: vec![],
             dizzy: 0., spin: 0., pet: None, pet_t: 0., heart: 0., tease: None, den: (0., 0.), last_pounce: -20.0, typing: 0., key_t: 9., foot: false, key_run: 0.,
-            peek: 0., night: 0.5, last_mess: -120.0, bits: vec![], zed: 0., snows: false, snow: 0., flake: 1.0, hat: Hat::None, party: None, says: 0., t: 0., seed: seed | 1, started: false }
+            peek: 0., night: 0.5, last_mess: -120.0, bits: vec![], zed: 0., snows: false, snow: 0., flake: 1.0, tangled: None, freed: false, hat: Hat::None, party: None, says: 0., t: 0., seed: seed | 1, started: false }
     }
     pub(crate) fn rnd(&mut self) -> f32 { self.seed ^= self.seed << 13; self.seed ^= self.seed >> 17; self.seed ^= self.seed << 5; (self.seed >> 8) as f32 / 16777216.0 }
     pub fn asleep(&self) -> bool { self.still > self.asleep_at() }
@@ -115,7 +117,7 @@ impl Owl {
     pub(crate) fn asleep_at(&self) -> f32 { lerp(17.0, 38.0, self.night) }
     fn crouching(&self) -> bool { matches!(self.trick, Some((Trick::Pounce, t)) if t < LEAP) }
     /// True when nothing is moving quickly, so the host can draw fewer frames.
-    pub fn calm(&self) -> bool { !self.celebrating() && self.gait == Gait::Stand && self.trick.is_none() && self.dizzy <= 0.0 && self.pet.is_none() && self.typing <= 0.0 && self.still > 1.5 && self.rig.v.iter().all(|v| v.abs() < 1.5) }
+    pub fn calm(&self) -> bool { !self.celebrating() && self.tangled.is_none() && self.gait == Gait::Stand && self.trick.is_none() && self.dizzy <= 0.0 && self.pet.is_none() && self.typing <= 0.0 && self.still > 1.5 && self.rig.v.iter().all(|v| v.abs() < 1.5) }
     pub fn play(&mut self, t: Trick) {
         self.still = 0.0; self.next_fidget = 5.0;
         match t {
@@ -175,7 +177,7 @@ impl Owl {
             }
             self.still = 0.0; self.next_fidget = 2.5 + self.t.fract() * 2.0;
         } else { self.still += dt; }
-        self.party_goes_on(dt, i, woken, u); self.let_it_snow(dt, i);
+        self.party_goes_on(dt, i, woken, u); self.let_it_snow(dt, i); self.struggle(dt);
 
         // Sweeps: the pointer went one way for a while and then turned back.
         self.run_t += dt;
@@ -632,7 +634,7 @@ impl Owl {
         }
 
         // Back into the owl's own frame, which is what the skeleton is drawn in. Moves such as tapping add to it.
-        self.pose = self.rig.x; self.pose[HAT] = self.hat as u8 as f32; self.pose[SAYS] = self.says; self.pose[SNOW] = self.snow;
+        self.pose = self.rig.x; self.pose[HAT] = self.hat as u8 as f32; self.pose[SAYS] = self.says; self.pose[SNOW] = self.snow; self.pose[GLOW] = if self.rig.x[TANGLE] > 0.01 { (self.t * 1.7).floor() % 1000.0 } else { 0.0 };
         for (ix, c) in [LFX, RFX].into_iter().enumerate() {
             let f = self.feet[ix];
             let (gx, gz) = ((f.at.0 - root.0) / sz, (f.at.1 - root.1) / sz / flat);

@@ -67,6 +67,15 @@ impl Owl {
         }
     }
 
+    /// Walked into the string of lights. False if this is no time for it.
+    pub fn tangle(&mut self) -> bool { if self.tangled.is_some() || self.party.is_some() || self.rig.x[TANGLE] > 0.01 { return false; } self.tangled = Some(0.0); self.freed = false; self.still = 0.0; self.stare = 0.7; self.trick = None; true }
+    pub fn is_tangled(&self) -> bool { self.tangled.is_some() }
+    /// Has it got rid of the lights since the last time somebody asked?
+    pub fn just_freed(&mut self) -> bool { std::mem::take(&mut self.freed) }
+    pub(crate) fn struggle(&mut self, dt: f32) {
+        let Some(t0) = self.tangled else { return }; let t = t0 + dt; self.still = 0.0; self.tangled = Some(t);
+        if t0 < 5.2 && t >= 5.2 { self.trick = Some((Trick::Ruffle, 0.0)); } if t > 5.6 || self.party.is_some() { self.tangled = None; self.freed = true; }
+    }
     /// Snow falls and settles while the owl keeps still. Every move costs some of it.
     pub(crate) fn let_it_snow(&mut self, dt: f32, i: &Input) {
         let quiet = self.snows && self.party.is_none() && !i.menu && self.still > 2.5 && self.gait == Gait::Stand;
@@ -121,6 +130,15 @@ impl Owl {
     /// The hat, the sign and the horn.
     pub(crate) fn party_pose(&mut self, p: &mut [f32; N], look: &mut f32, turn: f32, vx: f32, i: &Input) {
         p[SLIP] = if self.asleep() { 1.0 } else { 0.0 }; p[FLOP] = (-vx * 0.0012 - self.rig.v[LIFT] * 0.006).clamp(-0.9, 0.9);
+        if let Some(t) = self.tangled {
+            p[TANGLE] = if t < 5.35 { 1.0 } else { 0.0 };
+            if t > 0.7 && t < 5.2 && self.trick.is_none() {
+                // It looks itself over, then pulls: first one way, then the other.
+                let pull = smooth((t - 2.2) * 2.0); let s = (t * 7.5).sin(); p[ROLL] += 0.13 * s * pull; p[SQUASH] += 0.07 * (t * 15.0).sin() * pull; p[HROLL] += lerp(0.30, -0.16 * s, pull); p[HPITCH] += 0.30; p[TUFT] = -0.5; p[LID] = 0.22; p[GY] = -0.8;
+                *look += (t * 2.1).sin() * 0.5 * (1.0 - pull);
+                if self.gait == Gait::Stand { p[LOPEN] = 0.10 * pull * s.max(0.0); p[ROPEN] = 0.10 * pull * (-s).max(0.0); }
+            }
+        }
         let Some((act, t)) = self.party else { return }; let ahead = turn + (-turn + PI).rem_euclid(TAU) - PI; // the nearest way to face the viewer
         if (act == Act::Midnight && t < 6.6) || act == Act::Count || (act == Act::Show && t < 4.4) {
             // On the side where there is room for it.
