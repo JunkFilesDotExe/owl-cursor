@@ -33,8 +33,9 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { name: owl, test: "--lib --examples --test owl --test zone --test party --test update -- --nocapture" }
+          - { name: owl, test: "--lib --examples --test owl --test zone --test roam --test party --test update -- --nocapture" }
           - { name: page, test: "--test page -- --nocapture --test-threads=1" }
+          - { name: free, test: "--features pretend-holidays --test free -- --nocapture --test-threads=1" }
           - { name: install, test: "--features pretend-holidays --test install -- --nocapture --test-threads=1" }
           - { name: updater, test: "--features test-updates,pretend-holidays --test updater -- --nocapture --test-threads=1" }
           - { name: new-year, test: "--features pretend-holidays --test holidays -- --nocapture --test-threads=1 both_scenes not_now" }
