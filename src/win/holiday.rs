@@ -1,7 +1,7 @@
 //! The holidays: looks at the PC's clock, and gives the owl its hat and its cues.
-use super::App;
+use super::{scout, App};
 use owl::{calendar::*, Act, Hat};
-use std::time::{Duration, Instant};
+use std::{sync::atomic::Ordering::Relaxed, time::{Duration, Instant}};
 use windows_sys::Win32::System::SystemInformation::{GetLocalTime, GetTickCount};
 
 const PRETEND: bool = cfg!(feature = "pretend-holidays");
@@ -30,6 +30,8 @@ impl App {
         let here = GetTickCount().wrapping_sub(self.last_input) < 5 * 60 * 1000;
         if (was == Some(Act::Midnight) && act.is_none() && here) || (act == Some(Act::Show) && was != act) { self.set.celebrated = clock.year; self.save(); if PRETEND && was == Some(Act::Midnight) { self.holiday.again = Some(Instant::now()); } }
         if self.holiday.again.is_some_and(|t| t.elapsed() > Duration::from_secs(5)) { self.holiday.again = None; self.set.celebrated = 0; }
+        // Not over a video or a game; there will be time afterwards.
+        if scout::WATCHING.load(Relaxed) { if act.is_some() { self.owl.stop_party(); } self.holiday.was = None; return; }
         match (clock.cue(self.set.celebrated), act) {
             (Cue::Count(n), None | Some(Act::Count)) => self.owl.count(n),
             (Cue::Midnight(y), None | Some(Act::Count)) => self.owl.midnight(y),
