@@ -265,3 +265,26 @@ fn graphics_card_and_back() {
     println!("the card failed and the processor took over: {both}; looks with no owl at all: {gap}; the card came back: {back}");
     assert!(both && back && gap < 30); assert!(owl.try_wait().unwrap().is_none()); shoot(&shots, "8-card-again"); quit(&mut owl); let _ = std::fs::remove_dir_all(&appdata);
 }
+
+/// The released version against this one, on the same machine. Main thread only: the stand-in card works on others.
+#[test]
+fn old_and_new() {
+    use windows_sys::Win32::System::{Diagnostics::ToolHelp::*, Threading::*, WindowsProgramming::*};
+    let _desk = DESK.lock().unwrap_or_else(|e| e.into_inner()); unsafe { SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2); }
+    let Some(old) = std::env::var_os("OWL_OLD") else { return };
+    let main_thread = |pid: u32| unsafe { let s = CreateToolhelp32Snapshot(TH32CS_SNAPTHREAD, 0); let mut e = THREADENTRY32 { dwSize: size_of::<THREADENTRY32>() as u32, ..std::mem::zeroed() }; let mut best = (u64::MAX, null_mut()); let mut more = Thread32First(s, &mut e);
+        while more != 0 { if e.th32OwnerProcessID == pid { let h = OpenThread(THREAD_QUERY_INFORMATION, 0, e.th32ThreadID); let (mut c, mut x, mut k, mut u) = std::mem::zeroed::<(FILETIME, FILETIME, FILETIME, FILETIME)>(); if GetThreadTimes(h, &mut c, &mut x, &mut k, &mut u) != 0 { let t = (c.dwHighDateTime as u64) << 32 | c.dwLowDateTime as u64; if t < best.0 { best = (t, h); } } } more = Thread32Next(s, &mut e); } CloseHandle(s); best.1 };
+    let appdata = std::env::temp_dir().join(format!("owl-ab-{}", std::process::id())); let card = std::env::var("OWL_AB").unwrap();
+    for round in 0..2 { for (name, path) in [("1.4", std::path::PathBuf::from(&old)), ("new", env!("CARGO_BIN_EXE_owl-cursor").into())] {
+        std::env::set_var("OWL_EXE", &path); go(500, 500); let mut owl = start_with(&appdata, &format!("greeted=yes\nhigh_performance=yes\nsize={}\ngraphics_card={}\n", if card == "" { "150%" } else { "40%" }, if card == "" { "no" } else { "yes" }), &card); nap(2500);
+        let h = main_thread(owl.id()); let look = || unsafe { let mut n = 0; QueryThreadCycleTime(h, &mut n); (n, core::arch::x86_64::_rdtsc()) };
+        let (c, p) = (look(), cycles(&owl)); nap(9000); let (still, still_all) = (share(c, look()), share(p, cycles(&owl)));
+        let (c, p) = (look(), cycles(&owl)); let t = std::time::Instant::now(); let mut n = 0u32;
+        while t.elapsed() < Duration::from_millis(5000) { let due = t.elapsed().as_millis() as u32; while n < due { let a = n as f32 * 0.004; go(500 + (a.cos() * 250.0) as i32, 380 + (a.sin() * 200.0) as i32); n += 1; } nap(1); }
+        let (moving, moving_all) = (share(c, look()), share(p, cycles(&owl)));
+        go(500, 700); unsafe { PostMessageW(find("OwlCursorHost"), WM_APP + 2, 0, 0); } nap(3000);
+        let (c, p) = (look(), cycles(&owl)); nap(6000); let (open, open_all) = (share(c, look()), share(p, cycles(&owl))); let mem = mem_mb(&owl); quit(&mut owl);
+        println!("AB {round} card {card:?} {name}: still {still:.2}% ({still_all:.2} all threads), mouse at 1000 Hz {moving:.2}% ({moving_all:.2}), settings open {open:.2}% ({open_all:.2}), {mem:.1} MB");
+    } }
+    let _ = std::fs::remove_dir_all(&appdata);
+}
