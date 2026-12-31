@@ -17,6 +17,8 @@ use windows_sys::Win32::UI::{Shell::*, WindowsAndMessaging::*};
 
 pub static OVER_MENU: AtomicBool = AtomicBool::new(false);
 pub static FULL_SCREEN: AtomicBool = AtomicBool::new(false);
+/// Any full-screen window, a video or a borderless game too. The owl stays, but this is no time to celebrate.
+pub static WATCHING: AtomicBool = AtomicBool::new(false);
 pub static MINUTES: AtomicU32 = AtomicU32::new(0); // local time since midnight
 pub static TYPING: AtomicBool = AtomicBool::new(false); // set by the main thread: worth looking for the text cursor
 static CARET: AtomicI64 = AtomicI64::new(i64::MIN);
@@ -51,7 +53,8 @@ pub fn run(host: isize, asks: Receiver<Ask>) {
                 next_slow = Instant::now() + Duration::from_secs(1);
                 let mut t = std::mem::zeroed(); GetLocalTime(&mut t); MINUTES.store(t.wHour as u32 * 60 + t.wMinute as u32, Relaxed);
                 let mut q = 0;
-                FULL_SCREEN.store(SHQueryUserNotificationState(&mut q) == 0 && (q == QUNS_RUNNING_D3D_FULL_SCREEN || q == QUNS_PRESENTATION_MODE), Relaxed);
+                let known = SHQueryUserNotificationState(&mut q) == 0; let full = known && (q == QUNS_RUNNING_D3D_FULL_SCREEN || q == QUNS_PRESENTATION_MODE);
+                FULL_SCREEN.store(full, Relaxed); WATCHING.store(full || (known && q == QUNS_BUSY), Relaxed);
             }
         }
     }
