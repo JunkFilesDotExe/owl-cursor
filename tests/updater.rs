@@ -1,5 +1,5 @@
 //! The whole story of an update on a real desktop, with a server and keys that exist only for this test.
-//! Run with: cargo test --release --features test-updates --test updater -- --nocapture --test-threads=1
+//! Run with: cargo test --release --features test-updates,pretend-holidays --test updater -- --nocapture --test-threads=1
 #![cfg(all(windows, feature = "test-updates"))]
 use minisign::{sign, KeyAlgorithm, KeyPair};
 use std::{collections::HashMap, fs, io::{BufRead, BufReader, Cursor, Write}, net::TcpListener, path::PathBuf, process::*, ptr::{null, null_mut}, sync::{Arc, Mutex}, time::Duration};
@@ -43,16 +43,16 @@ impl Site {
     fn put(&self, name: &str, b: Vec<u8>) { self.files.lock().unwrap().insert(format!("/r/{name}"), b); }
     fn take(&self, name: &str) { self.files.lock().unwrap().remove(&format!("/r/{name}")); }
 }
-struct Home { dir: PathBuf, exe: PathBuf, site: Site, pair: KeyPair }
+struct Home { dir: PathBuf, exe: PathBuf, site: Site, pair: KeyPair, clock: &'static str }
 impl Home {
     fn new(name: &str, settings: &str) -> Home {
         unsafe { SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2); }
         let dir = std::env::temp_dir().join(format!("owl {name} {}", std::process::id())); let _ = fs::remove_dir_all(&dir); fs::create_dir_all(dir.join("OwlCursor")).unwrap(); let exe = dir.join("my owl.exe"); fs::copy(env!("CARGO_BIN_EXE_owl-cursor"), &exe).unwrap();
-        fs::write(dir.join("OwlCursor/settings.txt"), format!("greeted=yes\r\nlanguage=en\r\n{settings}")).unwrap(); let h = Home { dir, exe, site: Site::new(), pair: KeyPair::generate_unencrypted_keypair(KeyAlgorithm::Ed25519).unwrap() };
+        fs::write(dir.join("OwlCursor/settings.txt"), format!("greeted=yes\r\nlanguage=en\r\n{settings}")).unwrap(); let h = Home { dir, exe, site: Site::new(), pair: KeyPair::generate_unencrypted_keypair(KeyAlgorithm::Ed25519).unwrap(), clock: "2026-07-01 12:00:00" };
         let note = b"owl-cursor 9.8.7\n".to_vec(); h.site.put("latest/download/latest.txt.minisig", h.sign(&note, "the newest version")); h.site.put("latest/download/latest.txt", note); h
     }
     fn sign(&self, data: &[u8], says: &str) -> Vec<u8> { sign(Some(&self.pair.pk), &self.pair.sk, Cursor::new(data), Some(says), None).unwrap().to_string().into_bytes() }
-    fn start(&self) -> Child { Command::new(&self.exe).env("APPDATA", &self.dir).env("OWL_UPDATE_KEY", self.pair.pk.to_box().unwrap().to_string()).env("OWL_UPDATE_FROM", &self.site.at).spawn().unwrap() }
+    fn start(&self) -> Child { Command::new(&self.exe).env("APPDATA", &self.dir).env("OWL_UPDATE_KEY", self.pair.pk.to_box().unwrap().to_string()).env("OWL_UPDATE_FROM", &self.site.at).env("OWL_CLOCK", self.clock).spawn().unwrap() }
     fn settings(&self) -> String { fs::read_to_string(self.dir.join("OwlCursor/settings.txt")).unwrap_or_default() }
     fn files(&self) -> Vec<String> { let mut v: Vec<_> = fs::read_dir(&self.dir).unwrap().map(|f| f.unwrap().file_name().into_string().unwrap()).filter(|n| n.contains(".exe")).collect(); v.sort(); v }
 }
@@ -104,6 +104,25 @@ fn ignored_it_becomes_a_letter() {
     quit(); let _ = owl.wait(); let mut owl = h.start(); wait_for("the owl", 8000, || shown("OwlCursorLayer")); for n in 0..100 { fidget(n); nap(50); assert!(!shown("OwlCursorSign"), "a second sign"); if n % 10 == 0 { assert_eq!(paper(), 0, "a second letter on the same day"); } } assert_eq!(menu_top(), "Update to 9.8.7"); assert_eq!(h.settings(), saved);
     wait_for("the letter on the next day", 25000, || { n += 1; fidget(n); paper() > 30 });
     assert_eq!(h.site.asked.lock().unwrap().len(), 2, "asked again on the same day"); quit(); let _ = owl.wait(); let _ = fs::remove_dir_all(&h.dir);
+}
+/// The sign and New Year want the same owl. The party goes first, and the sign comes after it.
+#[test]
+fn not_during_the_party() {
+    let _desk = DESK.lock().unwrap_or_else(|e| e.into_inner()); let mut h = Home::new("party", ""); h.clock = "2026-12-31 23:59:45"; let mut owl = h.start(); let t = std::time::Instant::now(); let (mut n, mut wide) = (0, 0);
+    while t.elapsed().as_secs() < 21 { n += 1; fidget(n); let r = rect("OwlCursorLayer"); wide = wide.max(r.2 - r.0); assert!(!shown("OwlCursorSign"), "a sign after {:?}", t.elapsed()); } assert!(wide > 250, "no party: {wide}");
+    // This clock plays the coming-back scene as well, five seconds after the first one, right in the middle of the errand.
+    wait_for("the sign", 8000, || { n += 1; fidget(n); shown("OwlCursorSign") }); wait_for("the second scene", 8000, || { n += 1; fidget(n); !shown("OwlCursorSign") });
+    let t = std::time::Instant::now(); let mut wide = 0; while t.elapsed().as_secs() < 8 { n += 1; fidget(n); let r = rect("OwlCursorLayer"); wide = wide.max(r.2 - r.0); assert!(!shown("OwlCursorSign"), "a sign in the second scene"); } assert!(wide > 250, "no second scene: {wide}"); let _ = sign_planted(&h); quit(); let _ = owl.wait(); let _ = fs::remove_dir_all(&h.dir);
+}
+/// "Check now" in the settings, although it has looked today already.
+#[test]
+fn by_hand() {
+    let _desk = DESK.lock().unwrap_or_else(|e| e.into_inner()); let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_secs(); let h = Home::new("hand", &format!("update_checked={now}\r\n")); let note = h.site.files.lock().unwrap().clone(); h.site.files.lock().unwrap().clear();
+    let mut owl = h.start(); for n in 0..80 { fidget(n); nap(50); } assert!(h.site.asked.lock().unwrap().is_empty(), "asked twice in a day");
+    unsafe { PostMessageW(find("OwlCursorHost"), WM_APP + 2, 0, 0); } wait_for("the settings", 4000, || shown("OwlCursorSettings")); let kid = |i| unsafe { GetDlgItem(find("OwlCursorSettings"), i) }; let says = || { let mut b = [0u16; 200]; let n = unsafe { GetWindowTextW(kid(33), b.as_mut_ptr(), 200) }; String::from_utf16_lossy(&b[..n as usize]) };
+    let press = || unsafe { PostMessageW(find("OwlCursorSettings"), WM_COMMAND, 34, kid(34) as isize); }; assert!(says().starts_with("Asks GitHub"), "{}", says()); press(); wait_for("no answer", 5000, || says().starts_with("No answer"));
+    let v = env!("CARGO_PKG_VERSION"); let same = format!("owl-cursor {v}\n").into_bytes(); h.site.put("latest/download/latest.txt.minisig", h.sign(&same, "x")); h.site.put("latest/download/latest.txt", same); press(); wait_for("the newest", 5000, || says().starts_with("You have the newest"));
+    *h.site.files.lock().unwrap() = note; press(); wait_for("a newer one", 5000, || says() == "9.8.7 is here!"); shoot("9-by-hand"); unsafe { PostMessageW(find("OwlCursorSettings"), WM_CLOSE, 0, 0); } let _ = sign_planted(&h); quit(); let _ = owl.wait(); let _ = fs::remove_dir_all(&h.dir);
 }
 /// A film fills the screen: the sign waits until it is over.
 #[test]
