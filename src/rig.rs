@@ -49,6 +49,7 @@ channels! {
     DIZZY  = 9.0,  0.90,  0.0, 12.0;   // spirals in place of pupils
     SPIN   = 30.0, 1.00,  0.0, 10.0;   // which way the spirals point
     SIZE   = 13.0, 0.75,  1.0, 130.0;
+    MAIL   = 14.0, 0.60,  0.0, 40.0;   // the envelope in its beak: 0 none, 1 full size
 }
 
 pub struct Rig { pub x: [f32; N], pub v: [f32; N] }

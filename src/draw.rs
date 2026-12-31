@@ -584,6 +584,17 @@ fn draw(room: &mut Room, cv: &mut Pen, x: &[f32; N], theme: Theme, bits: &[Parti
         parts.push(Part { z: head.c.z.max(body.c.z) + 12.0, solids, marks, rim: Some(p.rim), over: None });
     }
 
+    // --- a letter in the beak ---
+    if x[MAIL] > 0.05 {
+        let k = x[MAIL]; let at = |a: f32, b: f32| head.c + hm * v3(a * k, -13.5 + (b - 5.0) * k, 28.0);
+        let (l, r, t, b) = (-9.0, 9.0, 4.5, -7.0); let c = [at(l, t), at(r, t), at(r, b), at(l, b)]; let flat = |p: V3| (p.x, p.y);
+        // In front of everything, or behind it all when the owl looks away.
+        let z = if at(0.0, 0.0).z > head.c.z { head.c.z.max(body.c.z) + 13.0 } else { head.c.z.min(body.c.z) - 30.0 };
+        let paper = 0xfff4d9; let ball = |p: V3| (p, 1.0 * k); let mut marks = vec![Mark::Line(vec![flat(at(l, t)), flat(at(0.0, -2.2)), flat(at(r, t))], 1.5 * k, 0xc9a262)];
+        if front.abs() > 0.3 { marks.push(Mark::Fill(disc(2.5 * k).iter().map(|q| { let m = at(0.0, -1.8); (q.0 * front.abs() + m.x, q.1 + m.y) }).collect(), 0xe8590c)); }
+        parts.push(Part { z, solids: vec![(Solid::Skin(vec![ball(c[0]), ball(c[1]), ball(c[2])]), paper), (Solid::Skin(vec![ball(c[0]), ball(c[2]), ball(c[3])]), paper)], marks, rim: Some(0x8a6a3a), over: None });
+    }
+
     parts.sort_by(|a, b| a.z.total_cmp(&b.z));
 
     // --- paint: soft shadow, sticker edge, then the parts back to front ---
