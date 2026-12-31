@@ -68,14 +68,15 @@ pub fn remove() {
     owl::update::tidy(&exe); let _ = std::fs::remove_file(exe.with_extension("new"));
     if std::fs::remove_file(&exe).is_err() { let _ = std::fs::rename(&exe, std::env::temp_dir().join(format!("owl-cursor-removed-{}.exe", std::process::id()))); } // a running program can be moved, not deleted
     if let Some(d) = exe.parent() { let _ = std::fs::remove_dir(d); }
-    if let Some(d) = folder("LOCALAPPDATA").map(|d| d.join("OwlCursor")) { let _ = std::fs::remove_dir_all(d.join("WebView")); let _ = std::fs::remove_dir(d); }
+    // The web view needs a moment to let go of its files.
+    if let Some(d) = folder("LOCALAPPDATA").map(|d| d.join("OwlCursor")) { let web = d.join("WebView"); let t = Instant::now(); while web.exists() && std::fs::remove_dir_all(&web).is_err() && t.elapsed() < Duration::from_secs(10) { std::thread::sleep(Duration::from_millis(200)); } let _ = std::fs::remove_dir(d); }
     if forget { settings::forget(); }
 }
 /// None: keep the owl. Otherwise whether the settings go too.
 fn ask(w: &lang::Words) -> Option<bool> { unsafe {
-    let (title, main, more, tick, yes, no) = (wide(NAME), wide(w.leave), wide(w.leave_note), wide(w.leave_settings), wide(w.leave_yes), wide(w.leave_no));
+    let (title, main, tick, yes, no) = (wide(NAME), wide(w.leave), wide(w.leave_settings), wide(w.leave_yes), wide(w.leave_no));
     let buttons = [TASKDIALOG_BUTTON { nButtonID: 100, pszButtonText: yes.as_ptr() }, TASKDIALOG_BUTTON { nButtonID: IDCANCEL, pszButtonText: no.as_ptr() }];
-    let mut c: TASKDIALOGCONFIG = std::mem::zeroed(); c.cbSize = size_of::<TASKDIALOGCONFIG>() as u32; c.hInstance = windows_sys::Win32::System::LibraryLoader::GetModuleHandleW(std::ptr::null()); c.dwFlags = TDF_ALLOW_DIALOG_CANCELLATION; c.pszWindowTitle = title.as_ptr(); c.pszMainInstruction = main.as_ptr(); c.pszContent = more.as_ptr(); c.pszVerificationText = tick.as_ptr();
+    let mut c: TASKDIALOGCONFIG = std::mem::zeroed(); c.cbSize = size_of::<TASKDIALOGCONFIG>() as u32; c.hInstance = windows_sys::Win32::System::LibraryLoader::GetModuleHandleW(std::ptr::null()); c.dwFlags = TDF_ALLOW_DIALOG_CANCELLATION; c.pszWindowTitle = title.as_ptr(); c.pszMainInstruction = main.as_ptr(); c.pszVerificationText = tick.as_ptr();
     c.Anonymous1.pszMainIcon = 1 as _; c.cButtons = 2; c.pButtons = buttons.as_ptr(); c.nDefaultButton = 100; let (mut pick, mut ticked) = (0, 0);
     (TaskDialogIndirect(&c, &mut pick, std::ptr::null_mut(), &mut ticked) >= 0 && pick == 100).then_some(ticked != 0)
 } }
