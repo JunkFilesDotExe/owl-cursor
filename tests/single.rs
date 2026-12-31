@@ -36,7 +36,7 @@ impl Drop for Startup { fn drop(&mut self) { Startup::set(self.0.as_deref()); } 
 fn a_newer_one_takes_over() {
     let _desk = DESK.lock().unwrap_or_else(|e| e.into_inner()); let dir = folder("newer"); let new = PathBuf::from(env!("CARGO_BIN_EXE_owl-cursor")); let _keep = Startup(Startup::get());
     let mut older = vec![labelled(&dir, [1, 3, 9])];
-    if let Some(d) = std::env::var_os("OWL_OLDER") { let mut real: Vec<_> = std::fs::read_dir(d).unwrap().map(|f| f.unwrap().path()).collect(); real.sort(); assert!(!real.is_empty()); older.extend(real); }
+    if let Some(d) = std::env::var_os("OWL_OLDER") { let mut real: Vec<_> = std::fs::read_dir(d).unwrap().map(|f| std::path::absolute(f.unwrap().path()).unwrap()).collect(); real.sort(); assert!(!real.is_empty()); older.extend(real); }
     for (n, exe) in older.iter().enumerate() {
         // Every other one was to start with Windows.
         Startup::set((n % 2 == 0).then(|| wide(&format!("\"{}\"", exe.display()))).as_deref());
