@@ -61,7 +61,7 @@ jobs:
         with: { path: "~/.cargo/registry\ntarget", key: "${{ matrix.name }}-${{ hashFiles('Cargo.lock', '.github/workflows/windows.yml') }}" }
       - run: rustup target add wasm32-unknown-unknown
       - run: cargo test --profile quick --locked ${{ matrix.test }}
-        env: { OWL_PRINT: "${{ matrix.name == 'page' && '1' || '' }}" }
+        env: { OWL_PRINT: "${{ (matrix.name == 'page' || matrix.name == 'install') && '1' || '' }}" }
   # The card against the processor, and the shaders compiled afresh. If they changed, the log shows the new ones.
   card:
     runs-on: windows-latest
