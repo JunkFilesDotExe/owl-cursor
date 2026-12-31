@@ -1,0 +1,34 @@
+# Push a tag like v1.4.0 to build that version on Windows, test it, and put it on the releases page.
+# The notes come from docs/releases/<version>.md.
+name: Release
+on:
+  push:
+    tags: ["v*"]
+permissions:
+  contents: write
+concurrency:
+  group: release
+jobs:
+  release:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    env: { RUSTFLAGS: "-C target-feature=+crt-static" }
+    steps:
+      - uses: actions/checkout@v4
+      - name: The tag, the program and the notes must agree
+        shell: pwsh
+        run: |
+          $v = "${{ github.ref_name }}".TrimStart("v")
+          if (-not (Select-String -Path Cargo.toml -Pattern "^version = `"$([regex]::Escape($v))`"$" -Quiet)) { throw "Cargo.toml is not version $v" }
+          if (-not (Test-Path "docs/releases/$v.md")) { throw "no notes for $v" }
+          "VERSION=$v" >> $env:GITHUB_ENV
+      - run: cargo build --release --locked
+      - run: cargo test --release --locked -- --nocapture
+      - name: Publish
+        shell: pwsh
+        env: { GH_TOKEN: "${{ github.token }}" }
+        run: |
+          (Get-Item target/release/owl-cursor.exe).VersionInfo.ProductVersion
+          (Get-FileHash target/release/owl-cursor.exe).Hash
+          gh release create "${{ github.ref_name }}" target/release/owl-cursor.exe --verify-tag --title "Owl Cursor $env:VERSION" --notes-file "docs/releases/$env:VERSION.md"
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
