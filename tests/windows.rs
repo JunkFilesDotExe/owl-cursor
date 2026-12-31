@@ -267,3 +267,19 @@ fn graphics_card_and_back() {
     println!("the card failed and the processor took over: {both}; looks with no owl at all: {gap}; the card came back: {back}");
     assert!(both && back && gap < 30); assert!(owl.try_wait().unwrap().is_none()); shoot(&shots, "8-card-again"); quit(&mut owl); let _ = std::fs::remove_dir_all(&appdata);
 }
+
+#[test]
+fn flight_rate() {
+    let _desk = DESK.lock().unwrap_or_else(|e| e.into_inner()); unsafe { SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2); }
+    let appdata = std::env::temp_dir().join(format!("owl-rate-{}", std::process::id())); let card = std::env::var("OWL_AB").unwrap(); let old = std::env::var_os("OWL_OLD").unwrap();
+    for round in 0..3 { for flags in ["1.4", "", "w", "s", "m", "p", "wsmp"] {
+        std::env::set_var("OWL_FLAGS", flags); if flags == "1.4" { std::env::set_var("OWL_EXE", &old); } else { std::env::remove_var("OWL_EXE"); }
+        go(500, 500); let mut owl = start_with(&appdata, &format!("greeted=yes\nhigh_performance=yes\nsize=40%\ngraphics_card={}\n", if card == "" { "no" } else { "yes" }), &card); nap(2000);
+        let h = find(if card == "" { "OwlCursorLayer" } else { "OwlCursorCard" }); let host = find("OwlCursorHost"); let ticks = || [0, 1, 2].map(|i| unsafe { SendMessageW(host, WM_APP + 9, i, 0) }); let a = ticks();
+        let t = std::time::Instant::now(); let (mut n, mut moves, mut last) = (0u32, 0, (0, 0));
+        while t.elapsed() < Duration::from_secs(4) { let due = t.elapsed().as_millis() as u32; while n < due { let a = n as f32 * 0.005; go(500 + (a.cos() * 250.0) as i32, 380 + (a.sin() * 200.0) as i32); n += 1; }
+            let mut r = unsafe { std::mem::zeroed::<RECT>() }; unsafe { GetWindowRect(h, &mut r); } if (r.left, r.top) != last { last = (r.left, r.top); moves += 1; } std::thread::sleep(Duration::from_micros(500)); }
+        let b = ticks(); println!("AB {round} card {card:?} flags {flags:<5}: {:.1} moves a second; beats {:.1}, frames {:.1}, drawn {:.1}", moves as f32 / 4.0, (b[0] - a[0]) as f32 / 4.0, (b[1] - a[1]) as f32 / 4.0, (b[2] - a[2]) as f32 / 4.0); quit(&mut owl);
+    } }
+    let _ = std::fs::remove_dir_all(&appdata);
+}

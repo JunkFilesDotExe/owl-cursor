@@ -64,9 +64,9 @@ impl Card {
         let pretend = self.lose_after == Some(o.frames);
         if pretend || o.sheet.show(&mut o.gpu, w, h, &self.list).is_err() { self.fail(); return false; }
         if o.frames == 3000 { self.losses = 0; } // it has been fine for a while
-        if o.at != (x, y, w, h) {
+        if o.at != (x, y, w, h) || super::flag('m') {
             let keep = if (o.at.2, o.at.3) == (w, h) { SWP_NOSIZE } else { 0 }; o.at = (x, y, w, h);
-            unsafe { SetWindowPos(o.hwnd, null_mut(), x, y, w as i32, h as i32, keep | SWP_NOZORDER | SWP_NOACTIVATE | SWP_NOREDRAW | SWP_NOCOPYBITS | SWP_NOOWNERZORDER | SWP_NOSENDCHANGING); }
+            unsafe { SetWindowPos(o.hwnd, null_mut(), x, y, w as i32, h as i32, if super::flag('m') { 0 } else { keep | SWP_NOCOPYBITS } | SWP_NOZORDER | SWP_NOACTIVATE | SWP_NOREDRAW | SWP_NOOWNERZORDER | SWP_NOSENDCHANGING); }
         }
         if !o.shown { unsafe { ShowWindow(o.hwnd, SW_SHOWNOACTIVATE); } o.shown = true; Layer::raise_window(o.hwnd, HWND_TOPMOST); }
         true

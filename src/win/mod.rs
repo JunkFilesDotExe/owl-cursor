@@ -123,7 +123,7 @@ pub fn main() {
             // One short wait is only a late start. Several in a row mean that nothing is being waited for.
             quick = if t.elapsed() < Duration::from_millis(1) { quick + 1 } else { 0 };
             if quick > 2 { std::thread::sleep(Duration::from_millis(7)); }
-            SetEvent(frame_id as HANDLE);
+            TICKS[0].fetch_add(1, Relaxed); SetEvent(frame_id as HANDLE);
         } });
 
         let mut msg: MSG = std::mem::zeroed();
@@ -134,7 +134,7 @@ pub fn main() {
             if moving != ANIMATING.swap(moving, Relaxed) && moving { pacer.thread().unpark(); }
             // A gaming mouse sends a thousand messages a second or more. Waking up for each costs more than drawing the
             // owl, so they wait for the next frame. Only an owl that is resting with its eyes open wakes for them.
-            let news = if moving || a.away || a.paused { QS_ALLINPUT & !QS_RAWINPUT } else { QS_ALLINPUT };
+            let news = if !flag('w') && (moving || a.away || a.paused) { QS_ALLINPUT & !QS_RAWINPUT } else { QS_ALLINPUT };
             // If the screen stops refreshing (locked, asleep), the time limit keeps things going.
             let woke = if moving { MsgWaitForMultipleObjectsEx(1, &next_frame, 40, news, MWMO_INPUTAVAILABLE) } else { MsgWaitForMultipleObjectsEx(0, null(), idle, news, MWMO_INPUTAVAILABLE) };
             a.raw_all();
@@ -158,6 +158,9 @@ pub fn main() {
 }
 static ANIMATING: AtomicBool = AtomicBool::new(false);
 
+/// For finding out which change makes a difference: letters in OWL_FLAGS switch them off.
+pub fn flag(c: char) -> bool { static F: std::sync::LazyLock<String> = std::sync::LazyLock::new(|| std::env::var("OWL_FLAGS").unwrap_or_default()); F.contains(c) }
+pub static TICKS: [std::sync::atomic::AtomicU32; 3] = [const { std::sync::atomic::AtomicU32::new(0) }; 3];
 fn tick() {
     let Some(a) = app() else { return };
     if a.in_tick { return; }
@@ -166,7 +169,7 @@ fn tick() {
 
 unsafe extern "system" fn layer_proc(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LRESULT {
     // Not passing WM_WINDOWPOSCHANGED on saves two more messages for every move.
-    match m { WM_WINDOWPOSCHANGED => 0, WM_NCHITTEST => HTTRANSPARENT as LRESULT, WM_MOUSEACTIVATE => MA_NOACTIVATE as LRESULT, _ => DefWindowProcW(h, m, w, l) }
+    match m { WM_WINDOWPOSCHANGED if !flag('p') => 0, WM_NCHITTEST => HTTRANSPARENT as LRESULT, WM_MOUSEACTIVATE => MA_NOACTIVATE as LRESULT, _ => DefWindowProcW(h, m, w, l) }
 }
 unsafe extern "system" fn host_proc(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LRESULT {
     let Some(a) = app() else { return DefWindowProcW(h, m, w, l) };
@@ -176,6 +179,7 @@ unsafe extern "system" fn host_proc(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LR
         WM_TRAY => if matches!(l as u32, WM_RBUTTONUP | WM_LBUTTONUP | WM_CONTEXTMENU) { a.open_menu(); },
         WM_HELLO => { a.paused = false; a.owl.play(owl::Trick::Hoot); a.open_panel(); }
         WM_HOTKEY => a.key_pressed(w),
+        m if m == WM_APP + 9 => return TICKS[w.min(2)].load(Relaxed) as LRESULT,
         WM_ENDSESSION => if w != 0 { arrow::restore_if_hidden(); },
         WM_CLOSE => { EndMenu(); PostQuitMessage(0); } // an open menu would hold on to the program
         m if m == a.taskbar_created => a.tray(NIM_ADD, None), // Explorer restarted
@@ -219,7 +223,7 @@ impl App {
         let dt = now - self.last;
         // On very fast screens every other refresh is plenty, unless asked for all of them.
         if dt < Duration::from_micros(if self.set.fast { 1500 } else { 5000 }) { return; }
-        self.last = now;
+        self.last = now; TICKS[1].fetch_add(1, Relaxed);
 
         // --- pointer ---
         let mut ci = CURSORINFO { cbSize: size_of::<CURSORINFO>() as u32, ..std::mem::zeroed() };
@@ -307,8 +311,8 @@ impl App {
         let on_card = self.set.card && self.card.ready(mon as isize, self.inst, (w, h));
         // A frame that would look just like the one on the screen is not worth drawing. Now and then draw it anyway.
         let look = Look { pose: *self.owl.pose(), at: (self.owl.x, self.owl.y), k: ks, theme: THEMES[self.set.theme].1, marker: spot, bits: !self.owl.bits.is_empty() };
-        if self.drawn.as_ref().is_some_and(|(card, when, d)| *card == on_card && now - *when < Duration::from_millis(250) && d.same(&look)) { return; }
-        self.drawn = Some((on_card, now, look));
+        if self.drawn.as_ref().is_some_and(|(card, when, d)| *card == on_card && now - *when < Duration::from_millis(250) && !flag('s') && d.same(&look)) { return; }
+        self.drawn = Some((on_card, now, look)); TICKS[2].fetch_add(1, Relaxed);
         if on_card {
             list_owl(&mut self.card.list, (w, h), (ox, oy, ks), self.owl.pose(), THEMES[self.set.theme].1, &self.owl.bits, spot);
             if self.card.present(wx as i32, wy as i32, w, h, self.panel.is_some()) { self.layer.hide(); return; }
