@@ -105,6 +105,17 @@ fn ignored_it_becomes_a_letter() {
     wait_for("the letter on the next day", 25000, || { n += 1; fidget(n); paper() > 30 });
     assert_eq!(h.site.asked.lock().unwrap().len(), 2, "asked again on the same day"); quit(); let _ = owl.wait(); let _ = fs::remove_dir_all(&h.dir);
 }
+/// A film fills the screen: the sign waits until it is over.
+#[test]
+fn not_over_a_film() {
+    let _desk = DESK.lock().unwrap_or_else(|e| e.into_inner()); let h = Home::new("film", "");
+    let film = std::thread::spawn(|| unsafe {
+        let (w, h) = (GetSystemMetrics(SM_CXSCREEN), GetSystemMetrics(SM_CYSCREEN)); let name = wide("OwlFilm"); RegisterClassW(&WNDCLASSW { lpfnWndProc: Some(DefWindowProcW), lpszClassName: name.as_ptr(), hbrBackground: GetStockObject(BLACK_BRUSH), ..std::mem::zeroed() });
+        let f = CreateWindowExW(0, name.as_ptr(), name.as_ptr(), WS_POPUP | WS_VISIBLE, 0, 0, w, h, null_mut(), null_mut(), null_mut(), null()); SetForegroundWindow(f); let t = std::time::Instant::now(); let mut m = std::mem::zeroed(); while t.elapsed().as_secs() < 14 { while PeekMessageW(&mut m, null_mut(), 0, 0, PM_REMOVE) != 0 { TranslateMessage(&m); DispatchMessageW(&m); } nap(10); } DestroyWindow(f);
+    });
+    nap(1500); let mut state = 0; unsafe { SHQueryUserNotificationState(&mut state); } println!("with a full-screen window, Windows says {state}");
+    let mut owl = h.start(); for n in 0..200 { fidget(n); nap(50); assert!(state != 2 || !shown("OwlCursorSign"), "a sign over the film"); } film.join().unwrap(); let _ = sign_planted(&h); quit(); let _ = owl.wait(); let _ = fs::remove_dir_all(&h.dir);
+}
 #[test]
 fn switched_off_it_asks_nobody() {
     let _desk = DESK.lock().unwrap_or_else(|e| e.into_inner()); let h = Home::new("off", "check_for_updates=no\r\n"); let mut owl = h.start(); for n in 0..100 { fidget(n); nap(50); } assert!(!shown("OwlCursorSign")); assert_eq!(h.site.asked.lock().unwrap().len(), 0); quit(); let _ = owl.wait();

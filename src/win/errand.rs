@@ -2,7 +2,7 @@
 //! takes any notice, fetch it again and carry the news as a letter in its beak, for a minute once a day.
 use super::{arrow, lang, scout, sign::*, updater::{self, *}, App};
 use owl::{update::Version, Input, Trick, rig::SIZE as BODY_SIZE};
-use std::time::{Duration, Instant};
+use std::{sync::atomic::Ordering::Relaxed, time::{Duration, Instant}};
 use windows_sys::Win32::UI::WindowsAndMessaging::PostQuitMessage;
 
 /// How long the sign stands, in seconds during which somebody is there to see it.
@@ -53,7 +53,7 @@ impl App {
 
     /// Before the owl moves: on an errand it has somewhere else to be than at the pointer.
     pub unsafe fn plan_errand(&mut self, now: Instant, dt: Duration, i: Input) -> Input {
-        let (inst, k, kept) = (self.inst, i.unit, (self.set.update_shown, self.set.update_letter)); let busy = self.held.contains(&true) || now - self.last_key < Duration::from_secs(2); let there = self.idle_for() < 20.0;
+        let (inst, k, kept) = (self.inst, i.unit, (self.set.update_shown, self.set.update_letter)); let busy = self.held.contains(&true) || now - self.last_key < Duration::from_secs(2); let watching = scout::WATCHING.load(Relaxed); let there = self.idle_for() < 20.0 && !watching; if watching { self.interrupt_errand(); }
         let owl_at = (self.owl.x, self.owl.y); let tall = 108.0 * k * self.owl.rig.x[BODY_SIZE];
         let w = lang::resolve(self.set.lang).words(); let Some(n) = &mut self.news else { return i };
         let mut letter = matches!(n.stage, Stage::Letter(_)) || (n.stage == Stage::Working && n.sign.is_none());
@@ -95,6 +95,7 @@ impl App {
     pub unsafe fn move_sign(&mut self) {
         let (x, y) = (self.owl.x, self.owl.y); let w = lang::resolve(self.set.lang).words(); let hidden = arrow::hidden();
         let owl = self.card.window().unwrap_or(self.layer.hwnd); let Some(n) = &mut self.news else { return }; let stage = n.stage; let says = (w.is_here)(&n.version.to_string()); let Some(s) = &mut n.sign else { return }; let at = s.place;
+        if scout::WATCHING.load(Relaxed) { s.hide(); return; } // a film goes first
         match stage {
             Stage::Going(_) => if !hidden { s.show(owl, x, y, &says, false) },
             Stage::Working => s.show(owl, at.x, at.y, w.updating, true), Stage::Failed(_) => s.show(owl, at.x, at.y, w.update_failed, false),
