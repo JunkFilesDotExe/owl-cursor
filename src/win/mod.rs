@@ -8,6 +8,7 @@ mod lang;
 mod layer;
 mod net;
 mod page;
+mod ring;
 mod scout;
 mod settings;
 mod sign;
@@ -52,7 +53,7 @@ struct Yarn { layer: Layer, x: f32, y: f32, vx: f32, vy: f32, rot: f32, placed: 
 
 struct App {
     host: HWND, inst: HINSTANCE, set: Settings, paused: bool,
-    owl: Owl, layer: Layer, yarn: Option<Yarn>, asks: mpsc::Sender<Ask>, last_failed: Option<Instant>,
+    owl: Owl, ring: ring::Ring, layer: Layer, yarn: Option<Yarn>, asks: mpsc::Sender<Ask>, last_failed: Option<Instant>,
     heard: Heard, held: [bool; 3], last_raw_click: Instant,
     cursors: [(HCURSOR, CursorKind); 5], cursor_gone: Option<Instant>,
     dpi: f32, menu: bool,
@@ -107,7 +108,7 @@ pub fn main() {
         let (updates, orders) = mpsc::channel(); let (wanted, checked, found, shown) = (set.check_updates, set.update_checked, set.update_found, set.update_shown);
         std::thread::spawn(move || updater::run(host_id, orders, wanted, checked));
         let mut boxed = Box::new(App {
-            host, inst, set, paused: false, owl: Owl::new(std::process::id() ^ 0x5bd1e995), layer, yarn: None, asks, last_failed: None,
+            host, inst, set, paused: false, owl: Owl::new(std::process::id() ^ 0x5bd1e995), ring: Default::default(), layer, yarn: None, asks, last_failed: None,
             heard: Default::default(), held: [false; 3], last_raw_click: now,
             cursors: [(cur(IDC_ARROW), CursorKind::Arrow), (cur(IDC_HAND), CursorKind::Hand), (cur(IDC_IBEAM), CursorKind::Text), (cur(IDC_WAIT), CursorKind::Busy), (cur(IDC_APPSTARTING), CursorKind::Busy)],
             cursor_gone: None, dpi: 0.0, menu: false, last: now, next_look: now, last_input: 0, maybe_key: false, last_key: now, card: card::Card::new(), meter: card::Meter::new(), hidden_since: None, panel: None, page: None, no_page: false, welcome: None, install_failed: false, #[cfg(feature = "try-out")] again: false, keys_taken: [false; 2], away: false,
@@ -263,7 +264,7 @@ impl App {
         let away = !seen || scout::FULL_SCREEN.load(Relaxed) || self.cursor_gone.is_some_and(|t| now - t > Duration::from_millis(900));
         if self.paused || away {
             self.away = away; self.drawn = None; self.owl.stop_party();
-            self.layer.hide(); self.card.hide(); self.interrupt_errand(false); if let Some(y) = &mut self.yarn { y.layer.hide(); }
+            self.layer.hide(); self.card.hide(); self.ring.hide(); self.interrupt_errand(false); if let Some(y) = &mut self.yarn { y.layer.hide(); }
             scout::HIDE_ARROW.store(false, Relaxed); self.heard = Default::default();
             // Out of sight for a while: give the graphics card back.
             if now - *self.hidden_since.get_or_insert(now) > Duration::from_secs(10) && self.card.window().is_some() { self.card.stop(); }
@@ -289,6 +290,7 @@ impl App {
         let room_right = if open(rc.right + 8, pt.y) { ROOMY } else { (rc.right - pt.x) as f32 };
 
         let room_left = if open(rc.left - 8, pt.y) { ROOMY } else { (pt.x - rc.left) as f32 };
+        let room_bottom = if open(pt.x, rc.bottom + 8) { ROOMY } else { (rc.bottom - pt.y) as f32 };
 
         // --- what is under the pointer; and keep our place on top ---
         if now >= self.next_look {
@@ -319,9 +321,11 @@ impl App {
         scout::HIDE_ARROW.store(self.set.hide_arrow && !self.needs_arrow(), Relaxed);
         let hidden = arrow::hidden();
         let kind = self.cursors.iter().find(|c| c.0 == ci.hCursor).map_or(CursorKind::Other, |c| c.1);
+        // With the arrow hidden the owl is the pointer, and cannot stand beside itself.
+        let zone = if self.set.hide_arrow || hidden { 0.0 } else { self.set.distance as f32 * self.dpi }; self.ring.frame(self.inst, (pt.x, pt.y), zone, self.dpi);
         let input = Input {
             x: px, y: py, unit: k, left: self.held[0], right: self.held[1], middle: self.held[2], clicks: heard.clicks, wheel: heard.wheel,
-            cursor: kind, menu: self.menu, glued: hidden, room_top, room_right, room_left,
+            cursor: kind, menu: self.menu, glued: hidden, room_top, room_right, room_left, room_bottom, zone, side: (self.set.side as f32).to_radians(),
             keys, caret: scout::caret(), hour: scout::MINUTES.load(Relaxed) as f32 / 60.0, second: (self.holiday.now().second % 60.0) as f32,
         };
         if self.news.as_ref().is_some_and(|n| matches!(n.stage, errand::Stage::Waiting(_))) && now - self.asked_where > Duration::from_secs(1) { self.asked_where = now; let _ = self.asks.send(Ask::Where); }

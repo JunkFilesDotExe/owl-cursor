@@ -23,12 +23,15 @@ function build() {
   $("nav").replaceChildren(...W.tabs.map((t, i) => h("button", { role: "tab", textContent: t, onclick: () => { tab = i; show(); } })));
   swatches = [];
   const colours = h("div#colours", { role: "radiogroup", ariaLabel: W.colour }, ...W.colours.map((name, i) => {
-    const c = h("canvas"); swatches.push({ canvas: c, colour: i }); return h("button", { role: "radio", onclick: () => send("colour", i) }, c, name);
+    const c = h("canvas"); swatches.push({ canvas: c, colour: () => i, k: .88, ground: 102 }); return h("button", { role: "radio", onclick: () => send("colour", i) }, c, name);
   }));
   const size = h("input#size", { type: "range", min: 40, max: 200, step: 5, ariaLabel: W.size, oninput: e => send("size", e.target.value), onchange: () => send("save") });
+  const far = h("input#distance", { type: "range", min: 0, max: 160, step: 5, ariaLabel: W.distance, oninput: e => { set.distance = +e.target.value; send("distance", set.distance); fill(); }, onchange: () => send("save") });
+  const place = h("div.card#place", {}, dial(), h("div", {}, h("header", {}, h("b", {}, W.place), h("output#where")), h("p.note#place-note"), h("header", {}, h("b", {}, W.distance), h("output#far")), far));
   const lights = set.festive && set.holidays;
   const owl = h("div.page", {},
     h("div.card", {}, colours, h("div.size", {}, h("header", {}, h("b", {}, W.size), h("output")), size)),
+    place,
     h("div.card", {}, toggle("yarn", lights ? W.lights : W.yarn, lights ? W.lights_note : W.yarn_note), toggle("hide", W.hide, W.hide_note), toggle("holidays", W.holidays, W.holidays_note)));
   const computer = h("div.page", {},
     h("div.card", {}, toggle("auto", W.auto), h("div.row", {}, h("div", {}, h("b", {}, W.language)), h("div.pick", { role: "radiogroup", ariaLabel: W.language }, ...W.languages.map((l, i) => h("button", { role: "radio", textContent: l, onclick: () => send("language", i) }))))),
@@ -49,6 +52,10 @@ function fill() {
   for (const id of ["yarn", "hide", "holidays", "auto", "check", "fast", "smooth", "card"]) $("#" + id).checked = set[id];
   [...$("#colours").children].forEach((b, i) => b.ariaChecked = i === set.colour); [...$(".pick").children].forEach((b, i) => b.ariaChecked = i === set.choice);
   const s = $("#size"); if (document.activeElement !== s || !held) s.value = set.size; s.style.setProperty("--at", (s.value - 40) / 1.6 + "%"); $("output").textContent = (held ? s.value : set.size) + "%";
+  const f = $("#distance"), d = $("#dial"), side = W.sides[Math.round(set.side / 45) % 8], where = set.distance ? side : W.on_arrow; f.value = set.distance; f.style.setProperty("--at", set.distance / 1.6 + "%"); $("#far").textContent = set.distance + " px"; $("#where").textContent = where;
+  const a = set.side * Math.PI / 180, r = set.distance ? 41 : 0; $("#thumb").style.translate = `${Math.sin(a) * r}px ${-Math.cos(a) * r}px`; d.ariaValueNow = set.side; d.ariaValueText = where;
+  // With the arrow hidden, the owl is the pointer and cannot stand beside it.
+  $("#place").classList.toggle("off", set.hide); f.disabled = set.hide; d.ariaDisabled = set.hide; d.tabIndex = set.hide ? -1 : 0; $("#place-note").textContent = set.hide ? W.place_off : W.place_hint; $("#place-note").hidden = !set.hide && !!set.distance;
   document.querySelectorAll(".key").forEach((b, i) => { if (b.classList.contains("on")) return; b.replaceChildren(...keyNames(set.keys[i])); b.classList.toggle("empty", !set.keys[i]); b.nextSibling.hidden = !set.keys[i]; });
   $("#keys-note").hidden = !set.taken;
   $("#meet").hidden = !["ask", "failed"].includes(set.install); $("#meet p").textContent = set.install === "failed" ? W.failed : W.meet_note; $("#offer").hidden = set.install !== "offer";
@@ -56,11 +63,24 @@ function fill() {
 }
 /// Called by the owl with whatever is new.
 window.owl = news => {
-  const first = !set, was = set; set = { ...set, ...news };
+  const first = !set, was = set; set = { ...set, ...news, ...(held && was ? { side: was.side, distance: was.distance } : {}) };
   if (first || was.lang !== set.lang || (was.festive && was.holidays) !== (set.festive && set.holidays)) build();
   fill(); if (first) { $("main").hidden = false; next(); setTimeout(() => send("shown"), 80); }
   else { if (set.colour !== was.colour) trick(5); if (set.yarn && !was.yarn && set.festive && set.holidays && stage) wasm.tangle(stage.owl); }
 };
+
+// ---- a range control bent into a circle: the arrow in the middle, and the owl to move around it ----
+function dial() {
+  const c = h("canvas"); swatches.push({ canvas: c, colour: () => set.colour, k: .37, ground: 38 });
+  const to = side => { side = (Math.round(side) + 360) % 360; if (!set.distance) { set.distance = 30; send("distance", 30); } if (side !== set.side) { set.side = side; send("side", side); } fill(); };
+  const at = e => { const r = d.getBoundingClientRect(), x = e.clientX - r.x - r.width / 2, y = e.clientY - r.y - r.height / 2; if (Math.hypot(x, y) < 12) return; const a = Math.atan2(x, -y) * 180 / Math.PI, even = Math.round(a / 45) * 45; to(Math.abs(a - even) < 5 ? even : a); };
+  const off = () => set.hide;
+  const d = h("div#dial", { role: "slider", tabIndex: 0, ariaLabel: W.place, ariaValueMin: 0, ariaValueMax: 359,
+    onpointerdown: e => { if (off() || e.button) return; d.setPointerCapture(e.pointerId); d.classList.add("on"); at(e); }, onpointermove: e => d.classList.contains("on") && at(e),
+    onlostpointercapture: () => { d.classList.remove("on"); send("save"); },
+    onkeydown: e => { const by = { ArrowRight: 5, ArrowUp: 5, ArrowLeft: -5, ArrowDown: -5, PageUp: 45, PageDown: -45 }[e.key]; if (off() || !by && e.key !== "Home") return; e.preventDefault(); to(by ? (Math.round(set.side / Math.abs(by)) * Math.abs(by)) + by : 0); }, onkeyup: () => send("save") }, h("i"), h("span#thumb", {}, c));
+  return d;
+}
 
 // ---- shortcuts ----
 const NAMES = { 8: "Backspace", 9: "Tab", 13: "Enter", 19: "Pause", 27: "Esc", 32: "Space", 33: "Page Up", 34: "Page Down", 35: "End", 36: "Home", 37: "←", 38: "↑", 39: "→", 40: "↓", 44: "Print", 45: "Insert", 46: "Delete", 106: "Num *", 107: "Num +", 109: "Num -", 110: "Num .", 111: "Num /", 186: ";", 187: "=", 188: ",", 189: "-", 190: ".", 191: "/", 192: "`", 219: "[", 220: "\\", 221: "]", 222: "'" };
@@ -91,7 +111,7 @@ $("#owl").onkeydown = e => { if (e.key === "Enter" || e.key === " ") { e.prevent
 
 function paint(s, dt, k, ground, colour, hat, snow) {
   const c = s.canvas, r = c.getBoundingClientRect(); if (!r.width) return; const d = devicePixelRatio, w = Math.round(r.width * d), hh = Math.round(r.height * d);
-  if (!s.owl) s.owl = wasm.stage(7 + colour); if (c.width !== w || c.height !== hh) { c.width = w; c.height = hh; }
+  if (!s.owl) s.owl = wasm.stage(7 + colour + k * 9); if (c.width !== w || c.height !== hh) { c.width = w; c.height = hh; }
   const at = wasm.draw(s.owl, dt, w, hh, w / 2, ground * d, k * d, (pointer.x - r.left) * d, (pointer.y - r.top) * d, moved, set.hour, colour, hat, +snow);
   (s.pen ||= c.getContext("2d")).putImageData(new ImageData(new Uint8ClampedArray(wasm.memory.buffer, at, w * hh * 4), w, hh), 0, 0);
 }
@@ -108,7 +128,7 @@ function frame(t) {
   const c = stage.canvas.style; c.top = top + "px"; c.height = low - top + "px";
   paint(stage, dt, k, ground - top, set.colour, set.hat, festive);
   // The small ones need no more than thirty pictures a second.
-  if ((beat += dt) > .032) { if (tab === 0) for (const s of swatches) paint(s, beat, .95, 113, s.colour, 0, false); beat = 0; }
+  if ((beat += dt) > .032) { if (tab === 0) for (const s of swatches) paint(s, beat, s.k, s.ground, s.colour(), 0, false); beat = 0; }
   if (moved) moved--;
 }
 
