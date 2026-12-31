@@ -5,11 +5,11 @@ use std::time::{Duration, Instant};
 use windows_sys::Win32::System::SystemInformation::{GetLocalTime, GetTickCount};
 
 const PRETEND: bool = cfg!(feature = "pretend-holidays");
-pub struct Holiday { was: Option<Act>, /** Only for trying it out: this clock, set at that time. */ pretend: Option<(Clock, Instant)>, pub again: Option<Instant> }
+pub struct Holiday { was: Option<Act>, /** Only for trying it out: this clock, set at that time. */ pretend: Option<(Clock, Instant)>, pub again: Option<Instant>, /** The owl has only just come onto the screen. */ pub fresh: bool }
 impl Holiday {
     pub fn new() -> Holiday {
         let say = if PRETEND { std::env::var("OWL_CLOCK").unwrap_or("2026-12-31 23:59:46".into()) } else { String::new() };
-        Holiday { was: None, pretend: Clock::parse(&say).map(|c| (c, Instant::now())), again: None }
+        Holiday { was: None, pretend: Clock::parse(&say).map(|c| (c, Instant::now())), again: None, fresh: true }
     }
     #[cfg(feature = "pretend-holidays")]
     pub fn set_clock(&mut self, to: &str) { self.pretend = Clock::parse(to).map(|c| (c, Instant::now())); self.again = None; }
@@ -25,7 +25,7 @@ impl App {
     pub unsafe fn celebrate(&mut self) {
         let clock = self.holiday.now(); let was = self.holiday.was; let act = self.owl.act();
         self.owl.hat = if self.set.holidays { clock.hat() } else { Hat::None };
-        if !self.set.holidays { if act.is_some() { self.owl.stop_party(); } self.holiday.was = None; return; }
+        if !self.set.holidays { if act.is_some() { self.owl.stop_party(); } self.holiday.was = None; self.holiday.fresh = false; return; }
         // It counts as celebrated once there was somebody to see it. Watching the last seconds go by takes no hands.
         let here = GetTickCount().wrapping_sub(self.last_input) < 5 * 60 * 1000;
         if (was == Some(Act::Midnight) && act.is_none() && here) || (act == Some(Act::Show) && was != act) { self.set.celebrated = clock.year; self.save(); if PRETEND && was == Some(Act::Midnight) { self.holiday.again = Some(Instant::now()); } }
@@ -33,11 +33,11 @@ impl App {
         match (clock.cue(self.set.celebrated), act) {
             (Cue::Count(n), None | Some(Act::Count)) => self.owl.count(n),
             (Cue::Midnight(y), None | Some(Act::Count)) => self.owl.midnight(y),
-            (Cue::Missed(y), None) => self.owl.sleep_it_off(y),
+            (Cue::Missed(y), None) => self.owl.sleep_it_off(y, self.holiday.fresh),
             // The clock was changed in the middle of it.
             (_, Some(Act::Count)) => self.owl.stop_party(),
             _ => {}
         }
-        self.holiday.was = self.owl.act();
+        self.holiday.was = self.owl.act(); self.holiday.fresh = false;
     }
 }

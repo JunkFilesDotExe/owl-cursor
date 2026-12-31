@@ -243,7 +243,7 @@ impl App {
         }
         self.hidden_since = None; self.meter.frame();
         let (px, py) = (pt.x as f32, pt.y as f32);
-        if self.away || self.dpi == 0.0 { self.away = false; self.owl.place(px, py); self.last_pointer = (px, py); }
+        if self.away || self.dpi == 0.0 { self.away = false; self.holiday.fresh = true; self.owl.place(px, py); self.last_pointer = (px, py); }
 
         // --- screen ---
         let mon = MonitorFromPoint(pt, MONITOR_DEFAULTTONEAREST);

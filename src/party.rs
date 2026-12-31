@@ -26,8 +26,9 @@ impl Owl {
     /// Hold up a number: the seconds that are left.
     pub fn count(&mut self, n: u32) { if self.act() != Some(Act::Count) { self.party = Some((Act::Count, 0.0)); self.trick = None; self.still = 0.0; } self.says = n as f32; }
     pub fn midnight(&mut self, year: u32) { self.party = Some((Act::Midnight, 0.0)); self.says = year as f32; self.trick = Some((Trick::Flap, 0.0)); self.stare = 0.5; self.still = 0.0; self.paper(26, 0.0); }
-    /// The party is over and nobody saw it.
-    pub fn sleep_it_off(&mut self, year: u32) {
+    /// The party is over and nobody saw it. `already`: the owl was not on the screen until now, so it need not lie down first.
+    pub fn sleep_it_off(&mut self, year: u32, already: bool) {
+        if already { self.rig = Default::default(); for (c, v) in [(LID, 1.0), (SQUASH, 0.22), (FLUFF, 1.25), (HDROP, 7.0), (HPITCH, 0.24), (HROLL, 0.16), (TUFT, -1.0), (SLIP, 1.0)] { self.rig.x[c] = v; } }
         self.party = Some((Act::Found, 0.0)); self.says = year as f32; self.trick = None; self.still = self.asleep_at() + 0.1; self.den = (self.x, self.y);
         for n in 0..46 {
             let (r, q, a) = (self.rnd(), self.rnd(), self.rnd()); let mut b = Particle { kind: Bit::Confetti(COLOURS[n % 6]), x: (r - 0.5) * 112.0, y: 0.0, vx: 0.0, vy: 0.0, rot: a * 9.0, age: 1.0, life: RESTING + q };
