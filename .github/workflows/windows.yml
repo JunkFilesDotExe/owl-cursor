@@ -31,3 +31,4 @@ jobs:
           foreach ($v in "1.4.0", "1.6.0", "1.7.0") { Invoke-WebRequest "https://github.com/JunkFilesDotExe/owl-cursor/releases/download/v$v/owl-cursor.exe" -OutFile "target/older/$v.exe" }
           "OWL_OLDER=target/older" >> $env:GITHUB_ENV
       - run: cargo test --profile quick --locked ${{ matrix.test }}
+        env: { OWL_PRINT: "1" }
