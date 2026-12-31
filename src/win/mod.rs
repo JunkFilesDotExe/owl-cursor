@@ -3,6 +3,7 @@ mod arrow;
 mod card;
 mod errand;
 mod holiday;
+mod install;
 mod lang;
 mod layer;
 mod net;
@@ -39,7 +40,7 @@ const ROOMY: f32 = 1.0e6;
 const SCENES: [(&str, &str); 4] = [("Play midnight", "2026-12-31 23:59:48"), ("Play coming back later", "2027-01-01 11:00:00"), ("Winter hat (December 15 to 30)", "2026-12-20 12:00:00"), ("After the holidays", "2027-01-20 12:00:00")];
 
 mod id {
-    pub const PAUSE: usize = 1; pub const YARN: usize = 2; pub const HIDE_ARROW: usize = 3; pub const AUTOSTART: usize = 4; pub const QUIT: usize = 5; pub const FAST: usize = 6; pub const SETTINGS: usize = 7; pub const CARD: usize = 8; pub const SMOOTH: usize = 9; pub const CHECK: usize = 10; pub const UPDATE: usize = 11; pub const HOLIDAYS: usize = 12; pub const CHECK_NOW: usize = 13; #[cfg(feature = "pretend-holidays")] pub const SCENE: usize = 500;
+    pub const PAUSE: usize = 1; pub const YARN: usize = 2; pub const HIDE_ARROW: usize = 3; pub const AUTOSTART: usize = 4; pub const QUIT: usize = 5; pub const FAST: usize = 6; pub const SETTINGS: usize = 7; pub const CARD: usize = 8; pub const SMOOTH: usize = 9; pub const CHECK: usize = 10; pub const UPDATE: usize = 11; pub const HOLIDAYS: usize = 12; pub const CHECK_NOW: usize = 13; pub const INSTALL: usize = 14; #[cfg(feature = "try-out")] pub const AGAIN: usize = 15; #[cfg(feature = "pretend-holidays")] pub const SCENE: usize = 500;
     pub const THEME: usize = 100; pub const SIZE: usize = 200; pub const TRICK: usize = 300; pub const LANG: usize = 400;
 }
 
@@ -58,7 +59,7 @@ struct App {
     last: Instant, next_look: Instant,
     last_input: u32, maybe_key: bool, last_key: Instant,
     card: card::Card, meter: card::Meter, hidden_since: Option<Instant>,
-    panel: Option<window::Panel>, page: Option<page::Page>, no_page: bool, keys_taken: [bool; 2],
+    panel: Option<window::Panel>, page: Option<page::Page>, no_page: bool, /** Since when the introduction is due. */ welcome: Option<Instant>, install_failed: bool, #[cfg(feature = "try-out")] again: bool, keys_taken: [bool; 2],
     away: bool, taskbar_created: u32, in_tick: bool, last_pointer: (f32, f32),
     /// The frame that is on the screen: who drew it, when, and what it shows.
     drawn: Option<(bool, Instant, Look)>,
@@ -73,6 +74,7 @@ fn app() -> Option<&'static mut App> { unsafe { APP.as_mut() } }
 pub fn main() {
     if arrow::run_as_guard() { return; }
     if page::asked_for() { page::main(); return; }
+    if install::asked_to_leave() { install::remove(); return; }
     let updated = updater::wait_for_the_old_one();
     unsafe {
         let host_class = wide(HOST_CLASS);
@@ -108,7 +110,7 @@ pub fn main() {
             host, inst, set, paused: false, owl: Owl::new(std::process::id() ^ 0x5bd1e995), layer, yarn: None, asks, last_failed: None,
             heard: Default::default(), held: [false; 3], last_raw_click: now,
             cursors: [(cur(IDC_ARROW), CursorKind::Arrow), (cur(IDC_HAND), CursorKind::Hand), (cur(IDC_IBEAM), CursorKind::Text), (cur(IDC_WAIT), CursorKind::Busy), (cur(IDC_APPSTARTING), CursorKind::Busy)],
-            cursor_gone: None, dpi: 0.0, menu: false, last: now, next_look: now, last_input: 0, maybe_key: false, last_key: now, card: card::Card::new(), meter: card::Meter::new(), hidden_since: None, panel: None, page: None, no_page: false, keys_taken: [false; 2], away: false,
+            cursor_gone: None, dpi: 0.0, menu: false, last: now, next_look: now, last_input: 0, maybe_key: false, last_key: now, card: card::Card::new(), meter: card::Meter::new(), hidden_since: None, panel: None, page: None, no_page: false, welcome: None, install_failed: false, #[cfg(feature = "try-out")] again: false, keys_taken: [false; 2], away: false,
             taskbar_created: RegisterWindowMessageW(wide("TaskbarCreated").as_ptr()), in_tick: false, last_pointer: (0., 0.), drawn: None, news: None, updates, asked_where: now, asked: None, holiday: holiday::Holiday::new(), tangled_at: None, born: now,
         });
         APP = &mut *boxed;
@@ -119,10 +121,9 @@ pub fn main() {
         RegisterRawInputDevices(&dev, 1, size_of::<RAWINPUTDEVICE>() as u32);
 
         a.tray(NIM_ADD, None);
-        if !a.set.greeted {
-            a.tray(NIM_MODIFY, Some(lang::resolve(a.set.lang).words().hello));
-            a.set.greeted = true; a.save();
-        }
+        // Whoever has it installed has made that choice. Everybody else is asked once, and shown once where it lives.
+        if !a.set.settled && install::is_this_it() { a.set.settled = true; }
+        a.welcome = (!a.set.shown_home).then(Instant::now); std::thread::spawn(install::freshen);
         a.apply_toys();
         a.set_keys();
         // An update that an earlier run found.
@@ -206,6 +207,7 @@ unsafe extern "system" fn host_proc(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LR
         WM_TRAY => if matches!(l as u32, WM_RBUTTONUP | WM_LBUTTONUP | WM_CONTEXTMENU) { a.open_menu(); },
         WM_HELLO => { a.paused = false; a.owl.play(owl::Trick::Hoot); a.open_panel(); }
         updater::WM_NEWS => a.hear_news(),
+        #[cfg(feature = "pretend-holidays")] WM_COMMAND => a.chosen(w), // for tests/install.rs
         WM_DISPLAYCHANGE => a.replant(),
         WM_HOTKEY => a.key_pressed(w),
         WM_ENDSESSION => if w != 0 { arrow::restore_if_hidden(); },
@@ -324,7 +326,7 @@ impl App {
             keys, caret: scout::caret(), hour: scout::MINUTES.load(Relaxed) as f32 / 60.0, second: (self.holiday.now().second % 60.0) as f32,
         };
         if self.news.as_ref().is_some_and(|n| matches!(n.stage, errand::Stage::Waiting(_))) && now - self.asked_where > Duration::from_secs(1) { self.asked_where = now; let _ = self.asks.send(Ask::Where); }
-        self.celebrate();
+        self.introduce(); self.celebrate();
         let input = self.plan_errand(now, dt, input);
         let dt = dt.as_secs_f32();
         self.owl.update(dt, &input); self.move_sign();
@@ -440,8 +442,9 @@ impl App {
         for (i, t) in w.sizes.iter().enumerate() { add(sizes, (SIZES[i].1 - self.set.scale).abs() < 0.01, id::SIZE + i, t); }
         for (i, t) in TRICKS.iter().enumerate() { add(tricks, false, id::TRICK + i, l.trick(t.1, t.0)); }
         for (i, t) in [w.automatic, "English", "Русский"].iter().enumerate() { add(langs, i == self.set.lang, id::LANG + i, t); }
-        if let Some(n) = self.news.as_ref().filter(|n| n.stage != errand::Stage::Working) { add(m, false, id::UPDATE, &(w.update_to)(&n.version.to_string(), n.failed)); AppendMenuW(m, MF_SEPARATOR, 0, null()); }
+        if let Some(n) = self.news.as_ref().filter(|n| n.stage != errand::Stage::Working && !n.home) { add(m, false, id::UPDATE, &(w.update_to)(&n.version.to_string(), n.failed)); AppendMenuW(m, MF_SEPARATOR, 0, null()); }
         #[cfg(feature = "pretend-holidays")] { for (i, s) in SCENES.iter().enumerate() { add(m, false, id::SCENE + i, s.0); } AppendMenuW(m, MF_SEPARATOR, 0, null()); }
+        #[cfg(feature = "try-out")] { add(m, false, id::AGAIN, w.again); AppendMenuW(m, MF_SEPARATOR, 0, null()); }
         add(m, self.paused, id::PAUSE, w.pause);
         AppendMenuW(m, MF_SEPARATOR, 0, null());
         sub(m, colours, w.colour); sub(m, sizes, w.size); sub(m, tricks, w.trick);
@@ -451,6 +454,7 @@ impl App {
         add(m, settings::autostart(), id::AUTOSTART, w.autostart);
         sub(m, langs, w.language);
         add(m, false, id::SETTINGS, w.settings);
+        if !install::is_this_it() { add(m, false, id::INSTALL, w.install); }
         AppendMenuW(m, MF_SEPARATOR, 0, null());
         add(m, false, id::QUIT, w.quit);
         let mut p = POINT { x: 0, y: 0 }; GetCursorPos(&mut p);
@@ -461,6 +465,17 @@ impl App {
         PostMessageW(self.host, WM_NULL, 0, 0);
         DestroyMenu(m);
         self.chosen(pick);
+    }
+    /// First the settings, with the choice between installing and just running. When they are closed, or that has been
+    /// settled already, the owl shows where it lives.
+    unsafe fn introduce(&mut self) {
+        if self.welcome.is_none_or(|t| t.elapsed() < Duration::from_millis(1500)) || scout::WATCHING.load(Relaxed) || self.away { return; }
+        self.welcome = None; if self.set.settled { self.show_home(); } else { self.open_panel(); }
+    }
+    unsafe fn settings_closed(&mut self) { if !self.set.shown_home { self.show_home(); } }
+    unsafe fn install(&mut self) {
+        let was = self.set.settled; self.set.settled = true; self.save();
+        if install::install().is_some() { PostQuitMessage(0); } else { self.set.settled = was; self.install_failed = true; self.save(); }
     }
     unsafe fn chosen(&mut self, pick: usize) {
         match pick {
@@ -476,8 +491,11 @@ impl App {
             id::CARD => { self.set.card = !self.set.card; self.card.stop(); }
             id::SETTINGS => { self.open_panel(); return; }
             id::UPDATE => { self.install_update(); return; }
+            #[cfg(feature = "try-out")]
+            id::AGAIN => { (self.set.settled, self.set.shown_home, self.again) = (false, false, true); self.hide_sign(); self.news = None; self.welcome = Some(Instant::now()); }
+            id::INSTALL => { self.install(); return; }
             id::CHECK_NOW => { self.asked = Some(updater::Answer::Asking); let _ = self.updates.send(updater::Tell::Now); self.show_answer(); return; }
-            id::CHECK => { self.set.check_updates = !self.set.check_updates; let _ = self.updates.send(updater::Tell::Check(self.set.check_updates)); if !self.set.check_updates && self.news.as_ref().is_some_and(|n| n.stage != errand::Stage::Working) { self.news = None; self.owl.mail = false; self.set.update_found = None; } }
+            id::CHECK => { self.set.check_updates = !self.set.check_updates; let _ = self.updates.send(updater::Tell::Check(self.set.check_updates)); if !self.set.check_updates && self.news.as_ref().is_some_and(|n| n.stage != errand::Stage::Working && !n.home) { self.news = None; self.owl.mail = false; self.set.update_found = None; } }
             id::QUIT => PostQuitMessage(0),
             t if (id::THEME..id::THEME + THEMES.len()).contains(&t) => self.set.theme = t - id::THEME,
             s if (id::SIZE..id::SIZE + SIZES.len()).contains(&s) => self.set.scale = SIZES[s - id::SIZE].1,

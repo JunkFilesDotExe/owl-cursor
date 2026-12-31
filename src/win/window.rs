@@ -49,7 +49,7 @@ unsafe extern "system" fn proc(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LRESULT
             SetWindowPos(h, null_mut(), r.left, r.top, r.right - r.left, r.bottom - r.top, SWP_NOZORDER | SWP_NOACTIVATE); a.fill_panel();
         }
         REBUILD => a.fill_panel(),
-        WM_CLOSE => { a.card.end_preview(); a.panel = None; if a.asked != Some(Answer::Asking) { a.asked = None; } DestroyWindow(h); }
+        WM_CLOSE => { a.card.end_preview(); a.panel = None; if a.asked != Some(Answer::Asking) { a.asked = None; } DestroyWindow(h); a.settings_closed(); }
         _ => return DefWindowProcW(h, m, w, l),
     }
     0
@@ -93,6 +93,7 @@ impl App {
     pub unsafe fn open_panel(&mut self) {
         if let Some(p) = &self.panel { SetForegroundWindow(p.hwnd); return; }
         if self.open_page() { return; }
+        self.set.settled = true; // these controls have no such choice: it is in the icon's menu
         let mut at = POINT { x: 0, y: 0 }; GetCursorPos(&mut at);
         let mon = MonitorFromPoint(at, MONITOR_DEFAULTTONEAREST);
         let (mut dx, mut dy) = (96, 96); GetDpiForMonitor(mon, MDT_EFFECTIVE_DPI, &mut dx, &mut dy);

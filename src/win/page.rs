@@ -38,13 +38,13 @@ impl App {
         for (pid, s) in std::mem::take(&mut *SAID.lock().unwrap_or_else(|e| e.into_inner())) {
             if self.page.as_ref().is_none_or(|p| p.pid != pid) { continue; }
             match s {
-                Said::Line(l) if l == "no web view" => { self.close_page(); self.no_page = true; self.open_panel(); }
+                Said::Line(l) if l == "no web view" => { self.page = None; KillTimer(self.host, 2); self.no_page = true; self.set.settled = true; self.open_panel(); }
                 Said::Line(l) => self.page_changed(&l),
                 Said::Gone => self.close_page(),
             }
         }
     }
-    unsafe fn close_page(&mut self) { self.page = None; KillTimer(self.host, 2); self.set_keys(); if self.asked != Some(Answer::Asking) { self.asked = None; } self.save(); }
+    unsafe fn close_page(&mut self) { self.page = None; KillTimer(self.host, 2); self.set_keys(); if self.asked != Some(Answer::Asking) { self.asked = None; } self.save(); self.settings_closed(); }
 
     /// One word and its numbers. Anything else is ignored: the page has no other say.
     unsafe fn page_changed(&mut self, l: &str) {
@@ -61,6 +61,8 @@ impl App {
             "key" => if let [i, k] = n[..] { if i < self.set.keys.len() && k <= 0xFFFF && (k == 0 || k & 0xFF != 0) { self.set.keys[i] = k as u16; self.set_keys(); self.save(); } },
             // It has just been loaded and knows nothing yet.
             "ready" => if let Some(p) = &mut self.page { p.told.clear(); },
+            "just-run" => { self.set.settled = true; self.save(); }
+            "install" => self.install(),
             "check-now" => if self.asked != Some(Answer::Asking) { self.chosen(id::CHECK_NOW) },
             _ => return,
         }
@@ -71,10 +73,16 @@ impl App {
         if self.page.is_none() { return; } let _ = self.meter.look();
         let l = lang::resolve(self.set.lang); let w = l.words(); let now = self.holiday.now(); let s = &self.set;
         let answer = match self.asked { None => String::new(), Some(Answer::Asking) => w.answers[0].into(), Some(Answer::Newest) => w.answers[1].into(), Some(Answer::Silence) => w.answers[2].into(), Some(Answer::Newer(v)) => (w.is_here)(&v.to_string()) };
-        let text = format!("{{\"version\":\"{}\",\"lang\":\"{}\",\"choice\":{},\"colour\":{},\"size\":{:.0},\"yarn\":{},\"hide\":{},\"holidays\":{},\"auto\":{},\"check\":{},\"fast\":{},\"smooth\":{},\"card\":{},\"keys\":[{},{}],\"taken\":{},\"answer\":{},\"asking\":{},\"cost\":{},\"hat\":{},\"festive\":{},\"hour\":{}}}",
-            env!("CARGO_PKG_VERSION"), if l == lang::Lang::Ru { "ru" } else { "en" }, s.lang, s.theme, s.scale * 100.0, s.yarn, s.hide_arrow, s.holidays, autostart(), s.check_updates, s.fast, s.smooth, s.card, s.keys[0], s.keys[1], self.keys_taken.contains(&true), quoted(&answer), self.asked == Some(Answer::Asking), quoted(&self.cost_text()), self.owl.hat as u8, now.festive(), (now.second / 3600.0) as u32);
+        let text = format!("{{\"version\":\"{}\",\"lang\":\"{}\",\"choice\":{},\"colour\":{},\"size\":{:.0},\"yarn\":{},\"hide\":{},\"holidays\":{},\"auto\":{},\"check\":{},\"fast\":{},\"smooth\":{},\"card\":{},\"keys\":[{},{}],\"taken\":{},\"answer\":{},\"asking\":{},\"cost\":{},\"hat\":{},\"festive\":{},\"hour\":{},\"install\":\"{}\"}}",
+            env!("CARGO_PKG_VERSION"), if l == lang::Lang::Ru { "ru" } else { "en" }, s.lang, s.theme, s.scale * 100.0, s.yarn, s.hide_arrow, s.holidays, autostart(), s.check_updates, s.fast, s.smooth, s.card, s.keys[0], s.keys[1], self.keys_taken.contains(&true), quoted(&answer), self.asked == Some(Answer::Asking), quoted(&self.cost_text()), self.owl.hat as u8, now.festive(), (now.second / 3600.0) as u32,
+            if self.asks_again() { "ask" } else if super::install::is_this_it() { "done" } else if self.install_failed { "failed" } else if s.settled { "offer" } else { "ask" });
         let p = self.page.as_mut().unwrap(); if p.told != text { let _ = p.to.send(text.clone()); p.told = text; }
     }
+}
+impl App {
+    /// The introduction, played once more in a build that is only for trying it out.
+    #[cfg(feature = "try-out")] fn asks_again(&self) -> bool { self.again && !self.set.settled }
+    #[cfg(not(feature = "try-out"))] fn asks_again(&self) -> bool { false }
 }
 /// As JSON has it. The name of a graphics card can hold anything.
 fn quoted(s: &str) -> String { let mut o = String::from("\""); for c in s.chars() { match c { '"' | '\\' => { o.push('\\'); o.push(c); } c if (c as u32) < 0x20 => o.push(' '), c => o.push(c) } } o.push('"'); o }

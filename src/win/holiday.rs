@@ -38,6 +38,8 @@ impl App {
         match (clock.cue(self.set.celebrated), act) {
             (Cue::Count(n), None | Some(Act::Count)) => self.owl.count(n),
             (Cue::Midnight(y), None | Some(Act::Count)) => self.owl.midnight(y),
+            // Whoever has only just met the owl gets that first.
+            (Cue::Missed(_), None) if self.introducing() => {}
             (Cue::Missed(y), None) => self.owl.sleep_it_off(y, self.holiday.fresh),
             // The clock was changed in the middle of it.
             (_, Some(Act::Count)) => self.owl.stop_party(),
