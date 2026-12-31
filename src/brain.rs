@@ -21,6 +21,8 @@ pub struct Input {
     pub room_top: f32,                 // pixels above the pointer before the desktop ends
     pub room_right: f32,
     pub room_left: f32,
+    pub room_bottom: f32,              // only asked for by an owl that keeps out of the way
+    pub quiet: bool,                   // keep out of the way: beside the pointer, see-through and calm
     pub keys: u8,                      // key presses since the last frame: how many, never which
     pub caret: Option<(f32, f32)>,     // where text is being typed, if the app says so
     pub hour: f32,                     // local time, 0..24
@@ -83,6 +85,8 @@ pub struct Owl {
     tease: Option<(f32, f32, f32, f32)>, pub(crate) den: (f32, f32), last_pounce: f32, // where the pointer started from, for how long, how far at most
     typing: f32, key_t: f32, foot: bool, key_run: f32,
     peek: f32, night: f32, last_mess: f32,
+    /// How far it holds back, 0 to 1, for how long it need not, and which side of the pointer it is on: -1 is left, and above.
+    pub(crate) shy: f32, fading: bool, bold: f32, beside: (f32, f32),
     pub bits: Vec<Particle>, zed: f32,
     /// There is a letter to carry.
     pub mail: bool,
@@ -109,7 +113,7 @@ impl Owl {
             still: 0., next_fidget: 3.0, next_blink: 2.0, blink: 0., turns: 0., roll_dir: 1.0, held: 0., last: (0., 0.), drag: false,
             press_at: (0., 0.), pspeed: 0., stare: 0., run: (0., 0.), run_t: 0., sweeps: vec![],
             dizzy: 0., spin: 0., pet: None, pet_t: 0., heart: 0., tease: None, den: (0., 0.), last_pounce: -20.0, typing: 0., key_t: 9., foot: false, key_run: 0.,
-            peek: 0., night: 0.5, last_mess: -120.0, bits: vec![], zed: 0., snows: false, snow: 0., flake: 1.0, tangled: None, freed: false, hat: Hat::None, party: None, says: 0., t: 0., seed: seed | 1, started: false }
+            peek: 0., night: 0.5, last_mess: -120.0, shy: 0., fading: false, bold: 0., beside: (-1.0, 1.0), bits: vec![], zed: 0., snows: false, snow: 0., flake: 1.0, tangled: None, freed: false, hat: Hat::None, party: None, says: 0., t: 0., seed: seed | 1, started: false }
     }
     pub(crate) fn rnd(&mut self) -> f32 { self.seed ^= self.seed << 13; self.seed ^= self.seed >> 17; self.seed ^= self.seed << 5; (self.seed >> 8) as f32 / 16777216.0 }
     pub fn asleep(&self) -> bool { self.still > self.asleep_at() }
@@ -117,11 +121,13 @@ impl Owl {
     pub(crate) fn asleep_at(&self) -> f32 { lerp(17.0, 38.0, self.night) }
     fn crouching(&self) -> bool { matches!(self.trick, Some((Trick::Pounce, t)) if t < LEAP) }
     /// True when nothing is moving quickly, so the host can draw fewer frames.
-    pub fn calm(&self) -> bool { !self.celebrating() && self.tangled.is_none() && self.gait == Gait::Stand && self.trick.is_none() && self.dizzy <= 0.0 && self.pet.is_none() && self.typing <= 0.0 && self.still > 1.5 && self.rig.v.iter().all(|v| v.abs() < 1.5) }
+    pub fn calm(&self) -> bool { !self.celebrating() && self.tangled.is_none() && self.gait == Gait::Stand && self.trick.is_none() && self.dizzy <= 0.0 && self.pet.is_none() && self.typing <= 0.0 && !self.fading && self.still > 1.5 && self.rig.v.iter().all(|v| v.abs() < 1.5) }
+    /// How solid to paint it, 0 to 1. Keeping out of the way, it lets you see what is behind it.
+    pub fn solid(&self) -> f32 { lerp(1.0, 0.42, self.shy) }
     /// Awake with nothing else to do, so it looks at whatever is shown to it.
     pub fn heeds(&self) -> bool { !self.asleep() && self.trick.is_none() && self.party.is_none() && self.tangled.is_none() && self.dizzy <= 0.0 && self.pet.is_none() }
     pub fn play(&mut self, t: Trick) {
-        self.still = 0.0; self.next_fidget = 5.0;
+        self.still = 0.0; self.next_fidget = 5.0; self.bold = t.len() + 1.5;
         match t {
             Trick::Tumble => self.tumble(1.0),
             Trick::Nap => { self.still = self.asleep_at() + 0.1; self.trick = None; }
@@ -196,7 +202,7 @@ impl Owl {
 
         // Stroked slowly back and forth: petted. The owl shuffles down so that the strokes land on its head.
         let strokes = self.sweeps.iter().rev().take(3).filter(|s| (14.0..120.0).contains(&s.len) && (25.0..430.0).contains(&s.speed)).count();
-        if self.pet.is_none() && hands_off && strokes == 3 && self.dizzy <= 0.0 && !i.menu && i.cursor != CursorKind::Text {
+        if self.pet.is_none() && hands_off && strokes == 3 && !i.quiet && self.dizzy <= 0.0 && !i.menu && i.cursor != CursorKind::Text {
             self.pet = Some((i.x, i.y)); self.pet_t = 0.0; self.trick = None;
         }
         if let Some((ax, ay)) = &mut self.pet {
@@ -212,7 +218,7 @@ impl Owl {
         if let Some((sx, sy, t, most)) = self.tease {
             let most = most.max(((i.x - sx) / u).hypot((i.y - sy) / u)); let t = t + dt;
             self.tease = (t < 0.32 && most < 75.0 && hands_off).then_some((sx, sy, t, most));
-            if t >= 0.32 && most > 9.0 && most < 75.0 && !i.glued && !i.menu && i.cursor == CursorKind::Arrow && now - self.last_pounce > 25.0 && self.rnd() < lerp(0.5, 0.8, self.night) {
+            if t >= 0.32 && most > 9.0 && most < 75.0 && !i.glued && !i.quiet && !i.menu && i.cursor == CursorKind::Arrow && now - self.last_pounce > 25.0 && self.rnd() < lerp(0.5, 0.8, self.night) {
                 self.trick = Some((Trick::Pounce, 0.0)); self.den = (self.x, self.y); self.last_pounce = now;
             }
         }
@@ -220,13 +226,14 @@ impl Owl {
 
         // Resting against the side of the screen: hide behind it and peek out.
         let wall = if i.room_left < 4.0 { -1.0 } else if i.room_right < 4.0 { 1.0 } else { 0.0 };
-        self.peek = if wall != 0.0 && !i.glued && !i.menu && self.pet.is_none() && self.still > 1.3 { self.peek + dt } else { 0.0 };
+        self.peek = if wall != 0.0 && !i.glued && !i.quiet && !i.menu && self.pet.is_none() && self.still > 1.3 { self.peek + dt } else { 0.0 };
 
         // --- follow ---
         let up = (98.0 + self.wears_or_holds()) * self.rig.x[SIZE];
         let tuck = smooth(1.0 - i.room_top / (up * u)); // 1 when there is no room above: step down beside the pointer
         let side = if i.room_right < 90.0 * u { -1.0 } else { 1.0 };
         let (mut tx, mut ty) = (i.x + tuck * side * 46.0 * u, i.y + ((up + 4.0) * u - i.room_top).max(0.0) * tuck.sqrt());
+        if i.quiet { (tx, ty) = self.stand_beside(i, up, u); }
         if !i.glued {
             if let Some((ax, ay)) = self.pet { tx = ax; ty = ay + 62.0 * u; }
             if self.crouching() || self.found() { (tx, ty) = self.den; }
@@ -251,15 +258,16 @@ impl Owl {
 
         // --- dragging ---
         if i.clicks[0] > 0 { self.press_at = (i.x, i.y); }
-        self.drag = i.left && i.cursor != CursorKind::Text && (self.drag || ((i.x - self.press_at.0) / u).hypot((i.y - self.press_at.1) / u) > 9.0);
+        self.drag = i.left && !i.quiet && i.cursor != CursorKind::Text && (self.drag || ((i.x - self.press_at.0) / u).hypot((i.y - self.press_at.1) / u) > 9.0);
         self.held = if i.left || i.right || i.middle { self.held + dt } else { 0.0 };
 
         // --- gait ---
         self.gait_t += dt;
         let was = self.gait;
-        let wants_fly = far > 52.0 || (self.drag && far > 3.0);
+        let (up_at, down_at) = if i.quiet { (80.0, 42.0) } else { (52.0, 13.0) }; // spread wings cover a lot, so better on foot
+        let wants_fly = far > up_at || (self.drag && far > 3.0);
         self.gait = match self.gait {
-            Gait::Fly if self.gait_t > 0.30 && far < 13.0 && !self.drag => Gait::Stand,
+            Gait::Fly if self.gait_t > 0.30 && far < down_at && !self.drag => Gait::Stand,
             Gait::Fly => Gait::Fly,
             _ if wants_fly => Gait::Fly,
             Gait::Walk if far < 2.0 => Gait::Stand,
@@ -272,7 +280,7 @@ impl Owl {
         if self.pet.is_some() { self.face = 0.0; }
         if was != self.gait {
             self.gait_t = 0.0;
-            if self.gait == Gait::Fly { self.beat = 0.25; if far > 260.0 && self.rnd() < 0.45 { self.puff(2); } }
+            if self.gait == Gait::Fly { self.beat = 0.25; if far > 260.0 && !i.quiet && self.rnd() < 0.45 { self.puff(2); } }
             if was == Gait::Fly { self.rig.v[SQUASH] += 7.0; self.rig.v[TUFT] -= 6.0; }
         }
         if self.gait != Gait::Stand && speed > 25.0 { self.face = heading(vx, vy, 0.50); }
@@ -283,10 +291,13 @@ impl Owl {
         }
 
         // --- clicks and wheel ---
+        if i.quiet { if any_click { self.rig.v[HDROP] += 45.0; } } else {
         if i.clicks[1] > 0 { self.trick = Some((Trick::TapRight, 0.0)); }
         if i.clicks[2] > 0 { self.trick = Some((Trick::Flap, 0.0)); self.puff(4); }
         if i.clicks[0] > 0 { self.trick = Some((Trick::TapLeft, 0.0)); }
         if i.wheel.abs() > 0.01 { self.tumble(if i.wheel > 0.0 { -1.0 } else { 1.0 }); self.trick = None; }
+        }
+        self.hold_back(dt, i, moved);
 
         // --- target pose ---
         let mut p = REST; p[MAIL] = self.mail as u8 as f32;
@@ -354,6 +365,7 @@ impl Owl {
             if i.cursor == CursorKind::Busy { p[PUPIL] = -0.5; p[TUFT] = 0.4; }
         }
         p[SIZE] = if i.menu { 0.62 } else if i.cursor == CursorKind::Text { 0.72 } else { 1.0 };
+        if self.shy > 0.0 { p[SIZE] = if i.menu { 0.55 } else { lerp(1.0, 0.70, smooth(self.shy * 2.0)) }; }
 
         // --- fidgets, drowsiness, sleep ---
         if self.still > 0.0 && self.trick.is_none() && self.gait == Gait::Stand && self.still < self.drowsy_at() {
@@ -367,7 +379,7 @@ impl Owl {
                 self.trick = if r < yawns { Some(Trick::Yawn) } else if r < yawns + 18.0 { Some(Trick::TiltL) } else if r < yawns + 36.0 { Some(Trick::TiltR) }
                     else if r < yawns + 44.0 { Some(Trick::LookBehind) } else if r < yawns + 52.0 { Some(Trick::Preen) } else if r < yawns + 59.0 { Some(Trick::Stretch) }
                     else if r < yawns + 66.0 { Some(Trick::Hoot) } else if r < yawns + 73.0 { Some(Trick::Ruffle) }
-                    else if messy { self.last_mess = self.t; Some(if r > 91.0 { Trick::Pellet } else { Trick::Moult }) } else { None }.map(|t| (t, 0.0));
+                    else if messy { self.last_mess = self.t; Some(if r > 91.0 { Trick::Pellet } else { Trick::Moult }) } else { None }.filter(|t| !i.quiet || matches!(t, Trick::Yawn | Trick::TiltL | Trick::TiltR | Trick::Preen)).map(|t| (t, 0.0));
             }
         }
         if self.still > self.drowsy_at() && self.trick.is_none() {
@@ -385,6 +397,11 @@ impl Owl {
                     self.bits.push(Particle { kind: Bit::Zed, x: 22.0, y, vx: 9.0, vy: 16.0, rot: -0.15, age: 0., life: 2.4 });
                 }
             }
+        }
+
+        // --- beside the pointer: with its eyes on it ---
+        if i.quiet && self.gait == Gait::Stand && self.trick.is_none() && self.still < self.drowsy_at() {
+            look = near_angle(turn, -0.5 * self.beside.0); p[GX] = -0.75 * self.beside.0; p[GY] = 0.75 * self.beside.1; p[HPITCH] = -0.14 * self.beside.1;
         }
 
         // --- keeping time with the keys, watching where the text goes ---
@@ -547,6 +564,26 @@ impl Owl {
                 } }
         }
         self.burst(); self.bits.retain(|b| b.age < b.life);
+    }
+
+    /// Where to stand so that whatever the pointer is on stays in sight: to the lower left, because reading goes on to the
+    /// right, and that is where notes pop up too. Where the screen ends, on the other side.
+    fn stand_beside(&mut self, i: &Input, up: f32, u: f32) -> (f32, f32) {
+        let flip = |now: f32, home: f32, room: f32, need: f32| if room < need { -home } else if room > need + 40.0 { home } else { now };
+        self.beside.0 = flip(self.beside.0, -1.0, i.room_left / u, 112.0); self.beside.1 = flip(self.beside.1, 1.0, i.room_bottom / u, up + 26.0);
+        let wide = 42.0 * self.rig.x[SIZE]; let (left, below) = (self.beside.0 < 0.0, self.beside.1 > 0.0);
+        // On the right the arrow itself is in between.
+        (i.x + if left { -14.0 - wide } else { 32.0 + wide } * u, i.y + if below { 14.0 + up } else { -14.0 } * u)
+    }
+    /// How much it holds back: most while somebody aims, reads or types, less on the way, and not at all once it is
+    /// asked for something or the mouse has been left alone, unless that is on a text or a link.
+    fn hold_back(&mut self, dt: f32, i: &Input, moved: bool) {
+        self.bold = (self.bold - dt).max(0.0);
+        let busy = self.bold > 0.0 || self.mail || self.celebrating() || self.tangled.is_some() || self.dizzy > 0.0 || self.pet.is_some();
+        let on_something = i.menu || self.typing > 0.0 || matches!(i.cursor, CursorKind::Hand | CursorKind::Text);
+        let want = if !i.quiet || busy || (self.still > 6.0 && !on_something) { 0.0 } else if moved && self.pspeed > 900.0 { 0.55 } else { 1.0 };
+        self.shy += (want - self.shy) * (1.0 - (-dt * if want > self.shy { 9.0 } else { 3.5 }).exp());
+        self.fading = (want - self.shy).abs() > 0.004; if !self.fading { self.shy = want; }
     }
 
     /// Feet belong to the ground, not to the body. A planted foot keeps its place on the screen while the body
