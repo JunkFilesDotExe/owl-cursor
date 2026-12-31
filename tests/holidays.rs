@@ -49,3 +49,29 @@ fn not_now() {
     nap(1500); let mut state = 0; unsafe { windows_sys::Win32::UI::Shell::SHQueryUserNotificationState(&mut state); } println!("with a full-screen window, Windows says {state}");
     let run = start("2026-12-31 23:59:54", "", ""); let (most, _) = watch("film", 11, 3000); film.join().unwrap(); assert_eq!(most, plain, "it celebrated over a film"); let (most, last) = watch("after-the-film", 20, 2000); assert!(most > plain * 3 / 2 && last == plain, "{plain} {most} {last}"); drop(run);
 }
+
+/// Leave the mouse alone: snow settles on the owl. Shake it: the snow is gone.
+#[test]
+fn let_it_snow() {
+    let _desk = DESK.lock().unwrap_or_else(|e| e.into_inner());
+    for (who, card) in [("processor", ""), ("card", "software")] {
+        let run = start("2026-12-20 12:00:00", card, ""); watch(&format!("{who}-before-the-snow"), 1, 1500);
+        for n in 1..5 { nap(10_000); shoot(&format!("{who}-snow-{n}")); } let snowed = size(); assert!(snowed > 0);
+        watch(&format!("{who}-shaken"), 2, 400); drop(run);
+    }
+}
+/// Fly the owl into the string of lights. The lights are gone from the desktop while they are round the owl, and back once it is free.
+#[test]
+fn tangled_in_lights() {
+    let _desk = DESK.lock().unwrap_or_else(|e| e.into_inner());
+    let ball = || unsafe { let h = FindWindowW(wide("OwlCursorLayer").as_ptr(), wide("Owl Cursor yarn").as_ptr()); let mut r: RECT = std::mem::zeroed(); (!h.is_null() && IsWindowVisible(h) != 0 && GetWindowRect(h, &mut r) != 0).then_some(((r.left + r.right) / 2, (r.top + r.bottom) / 2)) };
+    for (who, card, more, caught) in [("processor", "", "yarn=yes\n", true), ("card", "software", "yarn=yes\n", true), ("plain-yarn", "", "yarn=yes\nholidays=no\n", false)] {
+        let run = start("2026-12-20 12:00:00", card, more); watch(&format!("{who}-ball"), 5, 2500); let (x, y) = ball().expect("there is no ball");
+        let (mut away, mut back, mut shots) = (None, None, 0); let t = Instant::now(); let from = unsafe { (GetSystemMetrics(SM_CXSCREEN) / 2, GetSystemMetrics(SM_CYSCREEN) / 2) };
+        while t.elapsed().as_secs() < 13 && back.is_none() {
+            let k = (t.elapsed().as_secs_f32() / 1.2).min(1.0); if away.is_none() { unsafe { SetCursorPos(from.0 + ((x - from.0) as f32 * k) as i32, from.1 + ((y - from.1) as f32 * k) as i32 + (t.elapsed().as_millis() / 60 % 2) as i32); } }
+            if ball().is_none() { away.get_or_insert(t.elapsed()); } else if away.is_some() { back = Some(t.elapsed()); } if t.elapsed().as_millis() as u64 >= shots * 1000 { shoot(&format!("{who}-tangled-{shots:02}")); shots += 1; } nap(15);
+        }
+        nap(150); shoot(&format!("{who}-free")); println!("{who}: tangled from {away:?} to {back:?}"); assert_eq!((away.is_some(), back.is_some()), (caught, caught)); drop(run);
+    }
+}

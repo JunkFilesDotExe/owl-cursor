@@ -67,6 +67,38 @@ impl Owl {
         }
     }
 
+    /// Walked into the string of lights. False if this is no time for it.
+    pub fn tangle(&mut self) -> bool { if self.tangled.is_some() || self.party.is_some() || self.rig.x[TANGLE] > 0.01 { return false; } self.tangled = Some(0.0); self.freed = false; self.still = 0.0; self.stare = 0.7; self.trick = None; true }
+    pub fn is_tangled(&self) -> bool { self.tangled.is_some() }
+    /// Has it got rid of the lights since the last time somebody asked?
+    pub fn just_freed(&mut self) -> bool { std::mem::take(&mut self.freed) }
+    pub(crate) fn struggle(&mut self, dt: f32) {
+        let Some(t0) = self.tangled else { return }; let t = t0 + dt; self.still = 0.0; self.tangled = Some(t);
+        if t0 < 5.2 && t >= 5.2 { self.trick = Some((Trick::Ruffle, 0.0)); } if t > 5.6 || self.party.is_some() { self.tangled = None; self.freed = true; }
+    }
+    /// Snow falls and settles while the owl keeps still. Every move costs some of it.
+    pub(crate) fn let_it_snow(&mut self, dt: f32, i: &Input) {
+        let quiet = self.snows && self.party.is_none() && !i.menu && self.still > 2.5 && self.gait == Gait::Stand;
+        if quiet {
+            self.snow = (self.snow + dt / 45.0).min(1.0); self.flake -= dt;
+            if self.flake <= 0.0 {
+                let (r, q, s) = (self.rnd(), self.rnd(), self.rnd()); self.flake = if self.asleep() { 1.1 } else { 0.55 } * (0.6 + 0.8 * r);
+                // Down to the head, or past it to the ground.
+                let x = (q - 0.5) * 150.0; let end = if x.abs() < 24.0 { 86.0 - x.abs() * 0.4 } else { -4.0 + 8.0 * r }; let fall = 19.0 + 9.0 * s;
+                self.bits.push(Particle { kind: Bit::Flake, x, y: 140.0, vx: 0.0, vy: -fall, rot: 1.3 + 0.9 * s, age: 0.0, life: (140.0 - end) / fall });
+            }
+        } else {
+            self.flake = 0.4;
+            let loses = match self.gait { Gait::Fly => 1.3, Gait::Walk => 0.35, Gait::Stand => if self.snows { 0.0 } else { 0.5 } }; let was = self.snow; self.snow = (self.snow - loses * dt).max(0.0);
+            // Now and then a bit of what falls off can be seen.
+            if self.gait == Gait::Fly && (was * 9.0).floor() > (self.snow * 9.0).floor() { self.clumps(3, 40.0); }
+        }
+        if matches!(self.trick, Some((Trick::Ruffle | Trick::Flap | Trick::Pounce, t)) if t > 0.12) || self.turns != 0.0 || self.party.is_some() { self.shake_off(); }
+    }
+    fn clumps(&mut self, n: usize, speed: f32) { for i in 0..n { let (r, q, s) = (self.rnd() - 0.5, self.rnd(), self.rnd()); let a = (i as f32 + q) / n as f32 * TAU; self.bits.push(Particle { kind: Bit::Clump, x: r * 40.0, y: 74.0 + 14.0 * q, vx: a.sin() * speed, vy: a.cos() * speed * 0.6 + speed * 0.5, rot: 1.6 + 1.8 * s, age: 0.0, life: 0.55 + 0.4 * q }); } }
+    /// All of it, at once.
+    pub(crate) fn shake_off(&mut self) { if self.snow > 0.04 { let n = 6 + (self.snow * 20.0) as usize; self.clumps(n, 120.0); } self.snow = 0.0; }
+
     /// What happens next. `woken`: the pointer moved, or something else that would wake a sleeper.
     pub(crate) fn party_goes_on(&mut self, dt: f32, i: &Input, woken: bool, u: f32) {
         let Some((act, t0)) = self.party else { return }; let t = t0 + dt; let mut next = Some((act, t)); let at = |s: f32| t0 < s && t >= s;
@@ -98,6 +130,15 @@ impl Owl {
     /// The hat, the sign and the horn.
     pub(crate) fn party_pose(&mut self, p: &mut [f32; N], look: &mut f32, turn: f32, vx: f32, i: &Input) {
         p[SLIP] = if self.asleep() { 1.0 } else { 0.0 }; p[FLOP] = (-vx * 0.0012 - self.rig.v[LIFT] * 0.006).clamp(-0.9, 0.9);
+        if let Some(t) = self.tangled {
+            p[TANGLE] = if t < 5.35 { 1.0 } else { 0.0 };
+            if t > 0.7 && t < 5.2 && self.trick.is_none() {
+                // It looks itself over, then pulls: first one way, then the other.
+                let pull = smooth((t - 2.2) * 2.0); let s = (t * 7.5).sin(); p[ROLL] += 0.13 * s * pull; p[SQUASH] += 0.07 * (t * 15.0).sin() * pull; p[HROLL] += lerp(0.30, -0.16 * s, pull); p[HPITCH] += 0.30; p[TUFT] = -0.5; p[LID] = 0.22; p[GY] = -0.8;
+                *look += (t * 2.1).sin() * 0.5 * (1.0 - pull);
+                if self.gait == Gait::Stand { p[LOPEN] = 0.10 * pull * s.max(0.0); p[ROPEN] = 0.10 * pull * (-s).max(0.0); }
+            }
+        }
         let Some((act, t)) = self.party else { return }; let ahead = turn + (-turn + PI).rem_euclid(TAU) - PI; // the nearest way to face the viewer
         if (act == Act::Midnight && t < 6.6) || act == Act::Count || (act == Act::Show && t < 4.4) {
             // On the side where there is room for it.

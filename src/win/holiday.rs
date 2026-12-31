@@ -27,6 +27,7 @@ impl App {
     pub unsafe fn celebrate(&mut self) {
         let clock = self.holiday.now(); let was = self.holiday.was; let act = self.owl.act();
         self.owl.hat = if self.set.holidays { clock.hat() } else { Hat::None };
+        self.owl.snows = self.set.holidays && clock.festive() && !scout::WATCHING.load(Relaxed);
         if !self.set.holidays { if act.is_some() { self.owl.stop_party(); } self.holiday.was = None; self.holiday.fresh = false; return; }
         // It counts as celebrated once there was somebody to see it. Watching the last seconds go by takes no hands.
         let here = GetTickCount().wrapping_sub(self.last_input) < 5 * 60 * 1000;

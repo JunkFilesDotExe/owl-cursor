@@ -265,7 +265,7 @@ const RIM: f32 = 1.25;
 
 /// Things that float around the owl. Position is in owl units, y up, from the feet.
 #[derive(Clone, Copy)]
-pub enum Bit { Zed, Feather, Heart, Pellet, Rocket, Spark(u32), Confetti(u32) }
+pub enum Bit { Zed, Feather, Heart, Pellet, Rocket, Spark(u32), Confetti(u32), Flake, Clump }
 #[derive(Clone, Copy)]
 pub struct Particle { pub kind: Bit, pub x: f32, pub y: f32, pub vx: f32, pub vy: f32, pub rot: f32, pub age: f32, pub life: f32 }
 impl Particle {
@@ -284,6 +284,8 @@ impl Canvas<'_> {
     /// A small wooden sign, `w` by `h`, with a stick towards the edge of the screen it belongs to. The origin is the
     /// middle of its upper side.
     pub fn sign(&mut self, w: f32, h: f32, stick: (f32, f32), lit: bool) { SCRATCH.with(|s| self.pen(&mut s.borrow_mut().ink).sign(w, h, stick, lit)); }
+    /// The string of lights as a ball; `beat` says which bulbs are lit.
+    pub fn lights(&mut self, r: f32, rot: f32, beat: u32) { SCRATCH.with(|s| festive::ball_of_lights(&mut self.pen(&mut s.borrow_mut().ink), r, rot, beat)); }
     pub fn yarn(&mut self, r: f32, rot: f32) { SCRATCH.with(|s| self.pen(&mut s.borrow_mut().ink).yarn(r, rot)); }
 }
 
@@ -496,6 +498,7 @@ fn draw(room: &mut Room, cv: &mut Pen, x: &[f32; N], theme: Theme, bits: &[Parti
         let elbow = (sh + v3(s * 5.0, -9.0, 0.0)).lerp(sh + e1 * 17.0 + back * -1.0, o);
         let wrist = (sh + v3(s * 5.5, -8.0, 3.0)).lerp(sh + e1 * 33.0 + back * -4.0, o);
         if s * x[BOARD] > 0.05 { let hand = wrist + e1 * (9.0 * o); festive::board(x, s, cam(body_at(hand)), hc.z.max(body.c.z) + 14.0, &mut parts); }
+        festive::snow_on_wing(x, [sh, elbow].map(|q| cam(body_at(q + v3(-s * 1.5, 5.6, 0.0)))), (bm * v3(s, 0., 0.)).z, body.c.z + 6.5, &mut parts);
         let down = v3(s * -0.10, -1.0, -0.22);
         let mut solids = vec![];
         let mut feather = |root: V3, dir: V3, len: f32, w: f32, i: usize| {
@@ -605,6 +608,8 @@ fn draw(room: &mut Room, cv: &mut Pen, x: &[f32; N], theme: Theme, bits: &[Parti
         }
         let z = head.c.z.max(body.c.z) + 12.0;
         parts.push(Part { z, solids, marks, rim: Some(p.rim), over: None });
+        festive::snow_on_head(x, &head, z, &mut parts);
+        if x[TANGLE] > 0.02 { festive::tangle(x, &body, &head, z, &mut parts); }
         festive::hat(x, &head, z, near_tuft, &p, &mut parts);
         if x[HORN] > 0.05 { festive::horn(x, beak_tip, hm, z, &mut parts); }
     }
@@ -668,7 +673,7 @@ fn draw(room: &mut Room, cv: &mut Pen, x: &[f32; N], theme: Theme, bits: &[Parti
         let (s, c) = b.rot.sin_cos();
         let tr = |q: P2, k: f32| (b.x + (q.0 * c - q.1 * s) * k, b.y + (q.0 * s + q.1 * c) * k);
         match b.kind {
-            Bit::Rocket | Bit::Spark(_) | Bit::Confetti(_) => {}
+            Bit::Rocket | Bit::Spark(_) | Bit::Confetti(_) | Bit::Flake | Bit::Clump => {}
             Bit::Zed => {
                 let k = (0.7 + 0.6 * b.age / b.life) * g;
                 let z: Vec<P2> = [(-5., 5.), (5., 5.), (-5., -5.), (5., -5.)].iter().map(|q| tr(*q, k)).collect();

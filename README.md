@@ -19,11 +19,11 @@ It also has moods:
 - **Leave the pointer at the side of the screen** and it hides, then peeks out.
 - **By day** it yawns and naps sooner. At night it is livelier.
 - Once in a while it loses a feather or coughs up a pellet, as owls do.
-- **In the holidays**, from December 15 to January 14, it wears a hat. It counts down the last ten seconds of the year and lets off fireworks. If nobody was there to see it, you find it asleep in the confetti. **Holidays** in the settings turns this off.
+- **In the holidays**, from December 15 to January 14, it wears a hat. It counts down the last ten seconds of the year and lets off fireworks. If nobody was there to see it, you find it asleep in the confetti. Snow settles on it while it keeps still and flies off when you shake it. The ball of yarn becomes a string of lights, and the owl gets tangled in it. **Holidays** in the settings turns this off.
 
 ## Use it
 
-Run `owl-cursor.exe`. There is nothing to install. The file is unsigned, so Windows SmartScreen may warn about it.
+Run `owl-cursor.exe`. There is nothing to install. A newer version takes the place of an older one that is running. The file is unsigned, so Windows SmartScreen may warn about it.
 
 Right-click the owl's icon near the clock for:
 

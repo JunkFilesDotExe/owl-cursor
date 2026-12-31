@@ -46,9 +46,11 @@ pub(super) fn hat(x: &[f32; N], head: &Ellipsoid, z: f32, near_tuft: Option<(f32
     }
     // The tuft on our side of the hat stands in front of it. Its foot is part of the head, so only the rest gets an edge.
     if let Some((s, [b, t])) = near_tuft { if s < 0.0 || slip < 0.25 {
-        let cut = 0.3; let upper = (b.0.lerp(t.0, cut), lerp(b.1, t.1, cut));
+        // In deep snow, only what sticks out of it.
+        let snow = smooth(x[SNOW] * 2.5 - 0.6); let cut = lerp(0.3, 0.42, snow); let upper = (b.0.lerp(t.0, cut), lerp(b.1, t.1, cut));
         parts.push(Part { z: z + 0.08, solids: vec![(Solid::Skin(vec![upper, t]), p.head)], marks: vec![], rim: Some(p.rim), over: None });
-        parts.push(Part { z: z + 0.09, solids: vec![(Solid::Skin(vec![b, t]), p.head)], marks: vec![], rim: None, over: None });
+        if snow < 0.5 { parts.push(Part { z: z + 0.09, solids: vec![(Solid::Skin(vec![b, t]), p.head)], marks: vec![], rim: None, over: None }); }
+        else { let (o, i) = (b.0.lerp(t.0, 0.30), upper.1 * 0.72 * snow); let across = head.m * v3(4.2, 0., 0.); parts.push(Part { z: z + 0.09, solids: vec![(Solid::Skin(vec![(o - across, i), (o + across, i)]), SNOW_WHITE)], marks: vec![], rim: Some(SHADE), over: None }); }
     } }
 }
 
@@ -117,7 +119,65 @@ pub(super) fn bit(cv: &mut Pen, b: &Particle, outline: u32) -> bool {
             let k = ((b.life - b.age) * 4.0).clamp(0.0, 1.0) * smooth(b.age * 9.0 + 0.2); if k < 0.05 { return true; } let (s, c) = b.rot.sin_cos(); let (w, h) = (3.2 * k, 2.1 * k * (0.35 + 0.65 * (b.rot * 1.7).cos().abs()));
             cv.fill(&[(-w, -h), (w, -h), (w, h), (-w, h)].map(|(x, y)| (b.x + x * c - y * s, b.y + x * s + y * c)), rgb);
         }
+        Bit::Flake | Bit::Clump => { let g = smooth(b.age * 3.0) * smooth((b.life - b.age) * 5.0); if g > 0.05 { cv.dot((b.x, b.y), (b.rot + 0.9) * g, SHADE); cv.dot((b.x, b.y), b.rot * g, SNOW_WHITE); } }
         _ => return false,
     }
     true
+}
+
+const SNOW_WHITE: u32 = 0xfbfdff; const SHADE: u32 = 0x9dbbd8;
+/// Snow on top of the head: a cap that hangs down a little unevenly.
+pub(super) fn snow_on_head(x: &[f32; N], head: &Ellipsoid, z: f32, parts: &mut Vec<Part>) {
+    let k = x[SNOW].clamp(0.0, 1.0); if k < 0.04 { return; }
+    // It lies where up is, however the head is held, and slides off a head that hangs upside down.
+    let up = head.m.t() * v3(0., 1.0, 0.12); if up.y < 0.35 { return; }
+    let side = up.cross(v3(0., 0., 1.)).unit(); let ahead = side.cross(up); let wide = lerp(0.30, 0.86, smooth(k * 1.3)); let deep = lerp(0.6, 2.4, k);
+    let on = |a: f32, w: f32| { let d = up * w.cos() + (side * a.cos() + ahead * a.sin()) * w.sin(); let q = d.div(head.r); head.c + head.m * (d * (1.0 / q.len())) };
+    let mut cap: Vec<(V3, f32)> = (0..14).map(|i| (on(i as f32 / 14.0 * TAU, wide), deep * 0.6)).collect(); cap.extend((0..8).map(|i| (on(i as f32 / 8.0 * TAU, wide * 0.55), deep * 1.05))); cap.push((on(0.0, 0.0), deep * 1.15));
+    let mut solids = vec![(Solid::Hull(cap), SNOW_WHITE)];
+    for (i, l) in [0.16f32, 0.05, 0.20, 0.10, 0.02, 0.18, 0.07, 0.14, 0.03].into_iter().enumerate() { let a = (i as f32 + 0.3) / 9.0 * TAU; if (on(a, wide) - head.c).z > -4.0 { solids.push((Solid::Skin(vec![(on(a, wide * 0.9), deep * 0.9), (on(a, wide + l * k), deep * 0.72)]), SNOW_WHITE)); } }
+    parts.push(Part { z: z + 0.1, solids, marks: vec![], rim: Some(SHADE), over: None });
+}
+/// And on the shoulder of a folded wing, if that is on our side.
+pub(super) fn snow_on_wing(x: &[f32; N], [a, b]: [V3; 2], side: f32, z: f32, parts: &mut Vec<Part>) {
+    let k = smooth(x[SNOW] * 1.4 - 0.3); if k < 0.05 || side < -0.35 { return; }
+    let mid = a.lerp(b, 0.75); parts.push(Part { z, solids: vec![(Solid::Skin(vec![(a, 3.0 * k), (mid, 2.3 * k)]), SNOW_WHITE)], marks: vec![], rim: Some(SHADE), over: None });
+}
+
+const BULBS: [(u32, u32); 5] = [(0xff3b4e, 0x9c2733), (0xffc928, 0x9a7a1c), (0x3f9bff, 0x27609e), (0xff6fb0, 0x9c446c), (0x3ddc84, 0x23824f)];
+const WIRE: u32 = 0x3fa866; const WIRE_EDGE: u32 = 0x123d28;
+/// One bulb: its edge, its glass and, if it is lit, a glint.
+fn bulb(at: P2, r: f32, i: usize, beat: u32, marks: &mut Vec<Mark>) {
+    let on = (i as u32 + beat) % 2 == 0; let round = |q: f32, dx: f32, dy: f32| Mark::Fill(disc(q).iter().map(|p| (p.0 + at.0 + dx, p.1 + at.1 + dy)).collect(), 0); let (lit, dim) = BULBS[i % BULBS.len()];
+    for (q, dx, dy, rgb) in [(r + 0.9, 0., 0., WIRE_EDGE), (r, 0., 0., if on { lit } else { dim }), (if on { r * 0.36 } else { 0.0 }, -r * 0.3, r * 0.34, 0xffffff)] { if q > 0.0 { if let Mark::Fill(p, _) = round(q, dx, dy) { marks.push(Mark::Fill(p, rgb)); } } }
+}
+/// A string of lights round the owl: three times round the body, and once across the forehead.
+pub(super) fn tangle(x: &[f32; N], body: &Ellipsoid, head: &Ellipsoid, z: f32, parts: &mut Vec<Part>) {
+    let k = x[TANGLE].clamp(0.0, 1.0); let beat = x[GLOW].max(0.0) as u32;
+    let mut wind = |on: &Ellipsoid, grow: f32, z: f32, from: f32, to: f32, first: usize, path: &dyn Fn(f32) -> V3| {
+        let much = ((k - from) / (to - from)).clamp(0.0, 1.0); if much <= 0.0 { return; }
+        // Only what is on our side can be seen.
+        let n = 96; let mut runs: Vec<Vec<P2>> = vec![vec![]]; let mut bulbs = vec![]; let mut last = None;
+        for i in 0..=(n as f32 * much) as usize {
+            let d = path(i as f32 / n as f32).unit(); let p = on.c + on.m * (on.r.had(d) * grow); let near = (on.m * d.div(on.r).unit()).z;
+            if near > 0.0 { runs.last_mut().unwrap().push((p.x, p.y)); if i % 7 == 3 && near > 0.18 { bulbs.push(((p.x, p.y), first + i / 7)); } } else if !runs.last().unwrap().is_empty() { runs.push(vec![]); }
+            last = Some(p);
+        }
+        let mut marks = vec![];
+        // The end hangs down, with the plug on it.
+        if first == 0 { if let Some(p) = last { let a = (p.x, p.y); let s = if a.0 < on.c.x { -1.0 } else { 1.0 }; let end = (a.0 + s * 9.0, a.1 - 15.0 * much); runs.push(vec![a, (a.0 + s * 6.0, a.1 - 4.0 * much), (a.0 + s * 6.5, a.1 - 10.0 * much), end]); let t = [(end.0, end.1), (end.0 + s * 2.6, end.1 - 3.0)].to_vec(); marks.push(Mark::Line(t, 4.6, 0x24262e)); } }
+        for (w, rgb) in [(3.1, WIRE_EDGE), (1.5, WIRE)] { for r in &runs { if r.len() > 1 { marks.push(Mark::Line(r.clone(), w, rgb)); } } }
+        for (p, i) in bulbs { bulb(p, 2.5, i, beat, &mut marks); }
+        parts.push(Part { z, solids: vec![], marks, rim: None, over: None });
+    };
+    wind(body, 1.12, body.c.z.max(z - 8.0), 0.0, 0.8, 0, &|t| { let (sa, ca) = (0.6 + t * 3.1 * TAU).sin_cos(); let (sp, cp) = (0.50 - 1.20 * t + 0.14 * (t * 23.0).sin()).sin_cos(); v3(cp * sa, sp, cp * ca) });
+    wind(head, 1.03, z + 0.15, 0.7, 1.0, 40, &|t| { let (sa, ca) = (-1.2 - t * 0.95 * TAU).sin_cos(); v3(sa, 0.62 + 0.30 * sa, ca) });
+}
+/// The same string as a ball to push around.
+pub(super) fn ball_of_lights(cv: &mut Pen, r: f32, rot: f32, beat: u32) {
+    let (s, c) = rot.sin_cos(); let at = |x: f32, y: f32| ((x * c - y * s) * r, (x * s + y * c) * r);
+    let loops: Vec<Vec<P2>> = [(0.0f32, 0.95f32, 0.40f32, 0.05f32), (1.1, 0.92, 0.55, -0.08), (2.2, 0.96, 0.36, 0.10), (0.6, 0.80, 0.74, 0.0), (2.9, 0.90, 0.62, 0.06)].into_iter().map(|(a, w, h, off)| { let (sa, ca) = a.sin_cos(); (0..=22).map(|i| { let (st, ct) = (i as f32 / 22.0 * TAU).sin_cos(); let (x, y) = (w * ct + off, h * st - off); at(x * ca - y * sa, x * sa + y * ca) }).collect() }).collect();
+    for (w, rgb) in [(6.6, 0xffffff), (3.0, WIRE_EDGE), (1.5, WIRE)] { for l in &loops { cv.line(l, w, rgb); } }
+    let mut marks = vec![]; for i in 0..9 { let a = i as f32 * 2.4; let q = 0.30 + 0.62 * ((i as f32 * 0.37).fract()); let (sa, ca) = a.sin_cos(); bulb(at(q * ca, q * sa), 2.9, i, beat, &mut marks); }
+    for m in &marks { if let Mark::Fill(p, rgb) = m { cv.fill(p, *rgb); } }
 }

@@ -9,6 +9,7 @@ mod net;
 mod scout;
 mod settings;
 mod sign;
+mod single;
 mod updater;
 mod window;
 
@@ -61,7 +62,7 @@ struct App {
     /// The frame that is on the screen: who drew it, when, and what it shows.
     drawn: Option<(bool, Instant, Look)>,
     news: Option<errand::News>, updates: mpsc::Sender<updater::Tell>, asked_where: Instant, /** What came of looking for an update by hand. */ asked: Option<updater::Answer>,
-    holiday: holiday::Holiday,
+    holiday: holiday::Holiday, /** When the owl last got out of the lights. */ tangled_at: Option<Instant>, born: Instant,
 }
 
 // Window procedures have no other way to reach the state. Everything runs on one thread.
@@ -73,13 +74,10 @@ pub fn main() {
     let updated = updater::wait_for_the_old_one();
     unsafe {
         let host_class = wide(HOST_CLASS);
-        let mutex = wide("Local\\OwlCursor.single"); // kept alive: freeing it could overwrite the error we read next
-        CreateMutexW(null(), 1, mutex.as_ptr());
-        if GetLastError() == ERROR_ALREADY_EXISTS {
-            let other = FindWindowW(host_class.as_ptr(), null());
-            if !other.is_null() { AllowSetForegroundWindow(ASFW_ANY); PostMessageW(other, WM_HELLO, 0, 0); }
-            return;
-        }
+        let replaced = match single::start(updated) {
+            single::Start::Another(other) => { if !other.is_null() { AllowSetForegroundWindow(ASFW_ANY); PostMessageW(other, WM_HELLO, 0, 0); } return; }
+            single::Start::Replaced => true, single::Start::Alone => false,
+        };
         SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2); // also in the manifest
         DisableProcessWindowsGhosting(); // never swap the owl for a black stand-in, whatever happens
         arrow::install_crash_handlers();
@@ -109,7 +107,7 @@ pub fn main() {
             heard: Default::default(), held: [false; 3], last_raw_click: now,
             cursors: [(cur(IDC_ARROW), CursorKind::Arrow), (cur(IDC_HAND), CursorKind::Hand), (cur(IDC_IBEAM), CursorKind::Text), (cur(IDC_WAIT), CursorKind::Busy), (cur(IDC_APPSTARTING), CursorKind::Busy)],
             cursor_gone: None, dpi: 0.0, menu: false, last: now, next_look: now, last_input: 0, maybe_key: false, last_key: now, card: card::Card::new(), meter: card::Meter::new(), hidden_since: None, panel: None, keys_taken: [false; 2], away: false,
-            taskbar_created: RegisterWindowMessageW(wide("TaskbarCreated").as_ptr()), in_tick: false, last_pointer: (0., 0.), drawn: None, news: None, updates, asked_where: now, asked: None, holiday: holiday::Holiday::new(),
+            taskbar_created: RegisterWindowMessageW(wide("TaskbarCreated").as_ptr()), in_tick: false, last_pointer: (0., 0.), drawn: None, news: None, updates, asked_where: now, asked: None, holiday: holiday::Holiday::new(), tangled_at: None, born: now,
         });
         APP = &mut *boxed;
         let a = &mut *APP;
@@ -127,7 +125,7 @@ pub fn main() {
         a.set_keys();
         // An update that an earlier run found.
         if let Some(v) = found { if wanted && updater::possible() && v > owl::update::Version::current() { a.new_version(v, shown == Some(v)); } }
-        if updated { a.owl.play(owl::Trick::Flap); }
+        if updated || replaced { a.owl.play(owl::Trick::Flap); }
 
         // Frames are paced by the screen's refresh, but waiting for it happens on a thread of its own. This thread
         // always waits for input and for the next frame together, which is what Windows expects of a healthy program.
@@ -388,7 +386,10 @@ impl App {
     }
     unsafe fn move_yarn(&mut self, dt: f32, k: f32, p: (f32, f32)) {
         let Some(b) = &mut self.yarn else { return };
-        let r = 13.0 * k;
+        // In the holidays it is a string of lights instead, and the owl can get tangled in that.
+        let lights = self.set.holidays && self.holiday.now().festive(); let r = 13.0 * k;
+        if self.owl.just_freed() { let s = if b.x < self.owl.x { -1.0 } else { 1.0 }; (b.x, b.y, b.vx, b.vy) = (self.owl.x + s * 40.0 * k, self.owl.y - 10.0 * k, s * 420.0 * self.dpi, -110.0 * self.dpi); self.tangled_at = Some(Instant::now()); }
+        if self.owl.is_tangled() { b.layer.hide(); return; }
         let mon = MonitorFromPoint(POINT { x: b.x as i32, y: b.y as i32 }, MONITOR_DEFAULTTONEAREST);
         let mut mi = MONITORINFO { cbSize: size_of::<MONITORINFO>() as u32, ..std::mem::zeroed() };
         GetMonitorInfoW(mon, &mut mi);
@@ -401,6 +402,7 @@ impl App {
         let t = if len2 > 0.0 { (((b.x - q.0) * sx + (b.y - q.1) * sy) / len2).clamp(0.0, 1.0) } else { 1.0 };
         let (nx, ny) = (b.x - (q.0 + sx * t), b.y - (q.1 + sy * t));
         let d = nx.hypot(ny); let reach = r + 11.0 * k;
+        if d < reach && lights && b.vx.hypot(b.vy) < 60.0 * self.dpi && self.tangled_at.is_none_or(|t| t.elapsed() > Duration::from_secs(12)) && self.owl.tangle() { return; }
         if d < reach {
             let (nx, ny) = if d > 0.5 { (nx / d, ny / d) } else { (0.0, -1.0) };
             let push = ((sx * nx + sy * ny) / dt.max(0.004)).clamp(0.0, 3500.0 * self.dpi) * 0.85 + 60.0 * self.dpi;
@@ -416,7 +418,8 @@ impl App {
         let c = (r + 5.0 * k).ceil(); let side = (c * 2.0) as u32 + 1;
         if !b.layer.begin(side, side) { return; }
         let (wx, wy) = ((b.x - c).floor(), (b.y - c).floor());
-        Canvas { px: &mut b.layer.pix, ox: b.x - wx, oy: b.y - wy, k, alpha: 1.0 }.yarn(13.0, b.rot);
+        let mut cv = Canvas { px: &mut b.layer.pix, ox: b.x - wx, oy: b.y - wy, k, alpha: 1.0 };
+        if lights { cv.lights(13.0, b.rot, (self.last - self.born).as_millis() as u32 / 590); } else { cv.yarn(13.0, b.rot); }
         b.layer.present(wx as i32, wy as i32);
     }
 
