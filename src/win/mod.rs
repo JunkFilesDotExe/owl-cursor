@@ -9,6 +9,7 @@ mod net;
 mod scout;
 mod settings;
 mod sign;
+mod single;
 mod updater;
 mod window;
 
@@ -73,13 +74,10 @@ pub fn main() {
     let updated = updater::wait_for_the_old_one();
     unsafe {
         let host_class = wide(HOST_CLASS);
-        let mutex = wide("Local\\OwlCursor.single"); // kept alive: freeing it could overwrite the error we read next
-        CreateMutexW(null(), 1, mutex.as_ptr());
-        if GetLastError() == ERROR_ALREADY_EXISTS {
-            let other = FindWindowW(host_class.as_ptr(), null());
-            if !other.is_null() { AllowSetForegroundWindow(ASFW_ANY); PostMessageW(other, WM_HELLO, 0, 0); }
-            return;
-        }
+        let replaced = match single::start(updated) {
+            single::Start::Another(other) => { if !other.is_null() { AllowSetForegroundWindow(ASFW_ANY); PostMessageW(other, WM_HELLO, 0, 0); } return; }
+            single::Start::Replaced => true, single::Start::Alone => false,
+        };
         SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2); // also in the manifest
         DisableProcessWindowsGhosting(); // never swap the owl for a black stand-in, whatever happens
         arrow::install_crash_handlers();
@@ -127,7 +125,7 @@ pub fn main() {
         a.set_keys();
         // An update that an earlier run found.
         if let Some(v) = found { if wanted && updater::possible() && v > owl::update::Version::current() { a.new_version(v, shown == Some(v)); } }
-        if updated { a.owl.play(owl::Trick::Flap); }
+        if updated || replaced { a.owl.play(owl::Trick::Flap); }
 
         // Frames are paced by the screen's refresh, but waiting for it happens on a thread of its own. This thread
         // always waits for input and for the next frame together, which is what Windows expects of a healthy program.

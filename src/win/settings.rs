@@ -55,10 +55,13 @@ pub fn write(text: &str) {
 const RUN: &str = r"Software\Microsoft\Windows\CurrentVersion\Run";
 const NAME: &str = "OwlCursor";
 fn command() -> Vec<u16> { super::wide(&format!("\"{}\"", std::env::current_exe().map(|p| p.display().to_string()).unwrap_or_default())) }
-pub fn autostart() -> bool {
+/// If the owl that made way was to start with Windows, this one does so in its place. Otherwise the old one would be back.
+pub fn move_autostart(from: &str) { if starts_with_windows(from) { set_autostart(true); } }
+pub fn autostart() -> bool { std::env::current_exe().is_ok_and(|p| starts_with_windows(&p.display().to_string())) }
+fn starts_with_windows(exe: &str) -> bool {
     let mut buf = [0u16; 1024]; let mut len = 2048u32;
     let ok = unsafe { RegGetValueW(HKEY_CURRENT_USER, super::wide(RUN).as_ptr(), super::wide(NAME).as_ptr(), RRF_RT_REG_SZ, std::ptr::null_mut(), buf.as_mut_ptr().cast(), &mut len) } == 0;
-    ok && buf.starts_with(&command())
+    ok && buf.starts_with(&super::wide(&format!("\"{exe}\"")))
 }
 pub fn set_autostart(on: bool) {
     let (run, name, cmd) = (super::wide(RUN), super::wide(NAME), command());
