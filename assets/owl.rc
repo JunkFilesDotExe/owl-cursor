@@ -2,19 +2,19 @@
 1 ICON "owl.ico"
 1 24 "owl.manifest"
 1 VERSIONINFO
-FILEVERSION 1,4,0,0
-PRODUCTVERSION 1,4,0,0
+FILEVERSION 1,5,0,0
+PRODUCTVERSION 1,5,0,0
 BEGIN
   BLOCK "StringFileInfo"
   BEGIN
     BLOCK "040904b0"
     BEGIN
       VALUE "FileDescription", "Owl Cursor"
-      VALUE "FileVersion", "1.4.0"
+      VALUE "FileVersion", "1.5.0"
       VALUE "InternalName", "owl-cursor"
       VALUE "OriginalFilename", "owl-cursor.exe"
       VALUE "ProductName", "Owl Cursor"
-      VALUE "ProductVersion", "1.4.0"
+      VALUE "ProductVersion", "1.5.0"
     END
   END
   BLOCK "VarFileInfo"

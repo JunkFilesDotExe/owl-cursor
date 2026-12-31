@@ -163,3 +163,43 @@ fn legs_come_out_from_under_the_belly() {
         assert!(over == 0, "at {} degrees {over} pixels of leg lie on the body", step * 15 - 180);
     }
 }
+/// A frame may only be left out when every shape in it is where it was on the last frame that was drawn.
+#[test]
+fn leaves_out_only_frames_that_look_the_same() {
+    use owl::shapes::Shapes;
+    for k in [0.8f32, 1.5, 3.0] {
+        let mut o = Owl::new(7); let mut i = at(500., 500.); i.unit = k; let (mut shown, mut now) = (Shapes::default(), Shapes::default());
+        let mut last: Option<Look> = None; let (mut worst, mut tally) = (0.0f32, [(0, 0); 3]);
+        for n in 0..240 * 45 {
+            let t = n as f32 / 240.0; let part = if t < 12.0 { 0 } else if t < 20.0 { 1 } else { 2 };
+            if part == 1 { i.x = 500. + ((t - 12.0) * 2.0).sin() * 200.; }
+            if part == 2 && n % 360 == 0 { o.play(TRICKS[n / 360 % TRICKS.len()].1); }
+            o.update(1.0 / 240.0, &i);
+            let look = Look { pose: *o.pose(), at: (o.x, o.y), k: k * o.rig.x[SIZE], theme: Theme::Tawny, marker: None, bits: !o.bits.is_empty() };
+            let same = last.as_ref().is_some_and(|l| l.same(&look)); tally[part].1 += 1;
+            if !same { tally[part].0 += 1; }
+            list_owl(&mut now, (900, 900), (400. + o.x - 500., 500. + o.y - 500., look.k), &look.pose, look.theme, &o.bits, None);
+            assert!(now.hides.len() <= 8, "owl.hlsl has room for eight");
+            if !same { std::mem::swap(&mut shown, &mut now); last = Some(look); continue; }
+            // Specks that come and go at the very edge are allowed for; anything that is there must not have moved.
+            if shown.list.len() != now.list.len() { continue; }
+            for (a, b) in shown.list.iter().zip(&now.list) { if a.kind == b.kind { for (p, q) in a.p.iter().zip(&b.p) { worst = worst.max((p.0 - q.0).abs()).max((p.1 - q.1).abs()); } } }
+        }
+        println!("at {k}: frames drawn standing {:?}, walking {:?}, doing tricks {:?}; most that anything had moved: {worst:.3} px", tally[0], tally[1], tally[2]);
+        assert!(worst < 0.1, "{worst}"); assert!(tally[0].0 * 10 < tally[0].1 * 6 && tally[1].0 * 10 > tally[1].1 * 6);
+    }
+}
+/// The quick look at eight pixels at once must agree with the plain one.
+#[test]
+fn quick_look_agrees() {
+    use owl::shapes::*; let mut r = 12345u32; let mut n = |a: f32, b: f32| { r = r.wrapping_mul(1664525).wrapping_add(1013904223); a + (b - a) * (r >> 8) as f32 / 16777216.0 };
+    let (mut yes, mut no) = (0, 0);
+    for i in 0..4000 {
+        let mut v = |s: f32, w: f32| [n(-s, s), n(-s, s), n(-s, s), w]; let mut along = v(1.0, 0.0); along[3] = along[0] * along[0] + along[1] * along[1] + along[2] * along[2];
+        let (a, b, t) = (v(1.0, 0.0), v(1.0, 0.0), v(20.0, 0.0)); let (mut at, right, down) = (v(1.0, 0.0), v(0.03, 0.0), v(0.03, 0.0)); for j in 0..3 { at[j] -= (right[j] + down[j]) * 30.0; }
+        let h = Hide { at, right, down, along, toward: [t[0], t[1], t[2], n(-9.0, 9.0)], a: [a[0], a[1], a[2], n(-0.5, 1.6)], b: [b[0], b[1], b[2], n(-0.5, 1.6)], rule: [if i % 2 == 0 { LAND } else { FOOT }, n(-40.0, 10.0), 1.0, 1.0], origin: [0.0; 4] };
+        let plain = (3..61).step_by(2).any(|y| (5..58).step_by(2).any(|x| { let (e, f) = h.at_pixel(x as f32 + 0.5, y as f32 + 0.5); f > 0.0 && e < 0.0 }));
+        assert_eq!(h.any_shown((5, 58), (3, 61), 2), plain, "case {i}"); if plain { yes += 1 } else { no += 1 }
+    }
+    println!("{yes} shown, {no} hidden"); assert!(yes > 400 && no > 400);
+}
