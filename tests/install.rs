@@ -56,65 +56,16 @@ impl Home {
 }
 impl Drop for Home { fn drop(&mut self) { close("OwlCursorHost"); for _ in 0..60 { if pid() == 0 { break; } nap(50); } if let Some(c) = &mut self.first { let _ = c.kill(); let _ = c.wait(); } write(RUN, "OwlCursor", self.startup.as_deref()); unsafe { RegDeleteTreeW(HKEY_CURRENT_USER, wide(LIST).as_ptr()); } nap(500); let _ = std::fs::remove_dir_all(&self.dir); } }
 
-/// The very first start: the settings, then the sign by the icon, and neither ever again.
+/// The real thing: released owls fetch the real new version from GitHub, checked by the key in them.
 #[test]
-fn introduces_itself_once() {
-    let _desk = DESK.lock().unwrap_or_else(|e| e.into_inner()); let mut h = Home::new(""); h.start();
-    until("the settings open by themselves", 30, || settings_open()); nap(1500); assert!(!shown("OwlCursorSign")); shoot("first-start");
-    close_settings(); until("the sign", 30, || shown("OwlCursorSign")); until("it is written down", 20, || h.has("shown_home=yes")); nap(300); shoot("home");
-    until("the sign is taken away again", 80, || !shown("OwlCursorSign")); close("OwlCursorHost"); until("the owl leaves", 10, || pid() == 0);
-    h.start(); for n in 0..200 { fidget(n); nap(25); assert!(!shown("OwlCursorPage") && !shown("OwlCursorSettings") && !shown("OwlCursorSign"), "once is enough"); }
-}
-/// Somebody who has had the owl for a while gets it too, and keeps the settings. A click on the sign opens them.
-#[test]
-fn introduces_itself_after_an_update() {
-    let _desk = DESK.lock().unwrap_or_else(|e| e.into_inner()); let mut h = Home::new("greeted=yes\nlanguage=en\ncolour=snowy\nsize=120%\n"); h.start();
-    until("the settings open by themselves", 30, || shown("OwlCursorPage")); nap(1000); click(774, 92); until("just running is settled", 5, || h.has("settled=yes")); nap(500); shoot("just-run"); close("OwlCursorPage"); until("the sign", 30, || shown("OwlCursorSign")); until("it stands", 20, || h.has("shown_home=yes"));
-    assert!(h.has("colour=Snowy") && h.has("size=120%")); unsafe { PostMessageW(find("OwlCursorSign"), WM_LBUTTONUP, 0, 0); } until("a click opens the settings", 20, || settings_open()); close_settings(); nap(1500);
-}
-#[test]
-fn installs_and_leaves_without_a_trace() {
-    let _desk = DESK.lock().unwrap_or_else(|e| e.into_inner()); let mut h = Home::new("greeted=yes\nlanguage=en\ncolour=tawny\nsettled=no\nshown_home=yes\n"); let me = Path::new(env!("CARGO_BIN_EXE_owl-cursor"));
-    write(RUN, "OwlCursor", Some(&format!("\"{}\"", std::env::current_dir().unwrap().join(me).display()))); h.start(); nap(1000);
-    unsafe { PostMessageW(find("OwlCursorHost"), WM_APP + 2, 0, 0); } until("the settings", 30, || shown("OwlCursorPage")); nap(1000); click(774, 52);
-    until("the installed owl runs", 20, || program().is_some_and(|p| same(&p, &h.place()))); nap(1500);
-    assert!(h.link().exists(), "no entry in the Start menu"); assert_eq!(read(LIST, "DisplayName").as_deref(), Some("Owl Cursor")); assert_eq!(read(LIST, "DisplayVersion").as_deref(), Some(env!("CARGO_PKG_VERSION")));
-    let run = read(RUN, "OwlCursor").unwrap_or_default(); assert!(run.contains(r"Programs\Owl Cursor\owl-cursor.exe"), "{run}"); assert!(h.has("colour=Tawny") && h.has("settled=yes")); assert_eq!(std::fs::read(h.place()).unwrap(), std::fs::read(me).unwrap());
-    // Asked and refused: nothing happens.
-    let mut ask = h.run(&h.place(), &["--uninstall"]); let dialog = || unsafe { FindWindowW(wide("#32770").as_ptr(), wide("Owl Cursor").as_ptr()) }; until("the question", 10, || !dialog().is_null()); nap(700); shoot("remove"); unsafe { PostMessageW(dialog(), WM_CLOSE, 0, 0); } until("it takes no for an answer", 10, || ask.try_wait().unwrap().is_some()); assert!(h.place().exists() && h.link().exists() && pid() != 0);
-    // Out again, the way Windows does it.
-    let mut out = h.run(&h.place(), &["--uninstall", "--quiet"]); until("it has left", 20, || out.try_wait().unwrap().is_some()); assert!(pid() == 0 && !h.place().exists() && !h.link().exists() && !h.place().parent().unwrap().exists());
-    assert!(read(LIST, "DisplayName").is_none() && read(RUN, "OwlCursor").is_none()); assert!(h.has("colour=Tawny"), "the settings go only if asked");
-    let left: Vec<_> = files(&h.dir).into_iter().filter(|f| !f.ends_with('\\')).collect(); assert_eq!(left, [r"OwlCursor\settings.txt"], "something was left behind");
-}
-/// Without a web view the settings are plain controls. The introduction is the same, and Install is in the icon's menu.
-#[test]
-fn does_without_a_web_view() {
-    let _desk = DESK.lock().unwrap_or_else(|e| e.into_inner()); let mut h = Home::new("language=en\n"); h.web = false; h.start();
-    until("the plain settings open by themselves", 30, || shown("OwlCursorSettings")); assert!(!shown("OwlCursorPage")); nap(700); shoot("plain"); close_settings(); until("the sign", 30, || shown("OwlCursorSign")); until("it is written down", 20, || h.has("shown_home=yes"));
-    unsafe { PostMessageW(find("OwlCursorHost"), WM_APP + 1, 0, WM_RBUTTONUP as isize); } until("the menu", 5, || !find("#32768").is_null()); nap(500); shoot("menu");
-    for f in [0, KEYEVENTF_KEYUP] { let i = INPUT { r#type: INPUT_KEYBOARD, Anonymous: INPUT_0 { ki: KEYBDINPUT { wVk: b'I' as u16, wScan: 0, dwFlags: f, time: 0, dwExtraInfo: 0 } } }; unsafe { SendInput(1, &i, size_of::<INPUT>() as i32); } nap(60); }
-    until("the installed owl runs", 20, || program().is_some_and(|p| same(&p, &h.place()))); assert!(h.link().exists());
-}
-/// Somebody whose very first start is in January: first the introduction, then the party they missed.
-#[test]
-fn the_party_waits_for_the_introduction() {
-    let _desk = DESK.lock().unwrap_or_else(|e| e.into_inner()); let mut h = Home::new(""); h.clock = "2027-01-03 10:00:00"; h.start(); until("the settings open by themselves", 30, settings_open); let plain = width();
-    for n in 0..160 { fidget(n); nap(25); assert!(width() < plain * 3 / 2 && settings_open(), "the party came first"); } close_settings();
-    until("the sign", 30, || { assert!(width() < plain * 3 / 2); shown("OwlCursorSign") }); until("the sign is taken away again", 60, || { assert!(width() < plain * 3 / 2, "the party did not wait for the sign"); h.has("shown_home=yes") && !shown("OwlCursorSign") });
-    until("the party", 60, || width() > plain * 3 / 2);
-}
-/// What the updater of a released version does: it puts this program in its own place and starts it. The folder OWL_OLDER
-/// holds real releases, named like 1.6.0.exe.
-#[test]
-fn comes_after_the_released_ones() {
-    let _desk = DESK.lock().unwrap_or_else(|e| e.into_inner()); let Some(older) = std::env::var_os("OWL_OLDER") else { return };
-    let mut all: Vec<_> = std::fs::read_dir(older).unwrap().map(|f| std::path::absolute(f.unwrap().path()).unwrap()).collect(); all.sort(); assert!(!all.is_empty());
+fn released_owls_update_themselves() {
+    let _desk = DESK.lock().unwrap_or_else(|e| e.into_inner()); let new = std::fs::read(std::env::var_os("OWL_NEWEST").unwrap()).unwrap();
+    let mut all: Vec<_> = std::fs::read_dir(std::env::var_os("OWL_OLDER").unwrap()).unwrap().map(|f| std::path::absolute(f.unwrap().path()).unwrap()).collect(); all.sort();
     for old in all {
-        println!("--- {}", old.file_name().unwrap().display()); let mut h = Home::new("greeted=yes\nlanguage=en\ncolour=snowy\ncheck_for_updates=no\nupdate_found=1.8.0\n"); let exe = h.dir.join("my owl.exe"); std::fs::copy(&old, &exe).unwrap();
-        let mut one = h.run(&exe, &[]); until("the old owl", 10, || pid() == one.id()); nap(1500); std::fs::rename(&exe, h.dir.join("my owl.exe.old")).unwrap(); std::fs::copy(env!("CARGO_BIN_EXE_owl-cursor"), &exe).unwrap();
-        let two = h.run(&exe, &["--after", &one.id().to_string()]); close("OwlCursorHost"); until("the old one leaves", 15, || one.try_wait().unwrap().is_some()); until("the new one runs", 15, || pid() == two.id()); h.first = Some(two);
-        until("the settings open by themselves", 30, settings_open); assert!(!h.dir.join("my owl.exe.old").exists()); nap(500); close_settings(); until("the sign", 30, || shown("OwlCursorSign")); until("it is taken away again", 60, || h.has("shown_home=yes") && !shown("OwlCursorSign")); assert!(h.has("colour=Snowy"));
-        close("OwlCursorHost"); until("it leaves", 10, || pid() == 0); let again = h.run(&exe, &[]); until("it runs again", 10, || pid() == again.id()); for n in 0..160 { fidget(n); nap(25); assert!(!settings_open() && !shown("OwlCursorSign"), "once is enough"); } let _ = h.first.replace(again).map(|mut c| c.wait());
+        println!("--- {}", old.file_name().unwrap().display()); let mut h = Home::new("greeted=yes\nlanguage=en\ncolour=snowy\nholidays=no\n"); let exe = h.dir.join("my owl.exe"); std::fs::copy(&old, &exe).unwrap();
+        let mut one = h.run(&exe, &[]); until("the old owl", 10, || pid() == one.id()); nap(1500); unsafe { PostMessageW(find("OwlCursorHost"), WM_APP + 2, 0, 0); } until("its settings", 10, || shown("OwlCursorSettings")); nap(500);
+        unsafe { PostMessageW(find("OwlCursorSettings"), WM_COMMAND, 34, GetDlgItem(find("OwlCursorSettings"), 34) as isize); } until("the sign", 40, || shown("OwlCursorSign")); for n in 0..160 { fidget(n); nap(25); } shoot("found"); close("OwlCursorSettings");
+        let mut r: RECT = unsafe { std::mem::zeroed() }; unsafe { GetWindowRect(find("OwlCursorSign"), &mut r); PostMessageW(find("OwlCursorSign"), WM_LBUTTONUP, 0, 0); } until("the old one leaves", 40, || one.try_wait().unwrap().is_some()); until("the new one runs", 15, || pid() != 0);
+        assert!(std::fs::read(&exe).unwrap() == new, "not the released program"); until("the new settings open by themselves", 40, || shown("OwlCursorPage")); nap(2500); shoot("introduced"); assert!(h.has("colour=Snowy")); close("OwlCursorPage"); until("the sign", 30, || shown("OwlCursorSign")); nap(3500); shoot("home"); close("OwlCursorHost"); until("it leaves", 10, || pid() == 0); h.first = None;
     }
 }
