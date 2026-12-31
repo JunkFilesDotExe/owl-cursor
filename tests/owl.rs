@@ -179,6 +179,7 @@ fn leaves_out_only_frames_that_look_the_same() {
             let same = last.as_ref().is_some_and(|l| l.same(&look)); tally[part].1 += 1;
             if !same { tally[part].0 += 1; }
             list_owl(&mut now, (900, 900), (400. + o.x - 500., 500. + o.y - 500., look.k), &look.pose, look.theme, &o.bits, None);
+            assert!(now.hides.len() <= 8, "owl.hlsl has room for eight");
             if !same { std::mem::swap(&mut shown, &mut now); last = Some(look); continue; }
             // Specks that come and go at the very edge are allowed for; anything that is there must not have moved.
             if shown.list.len() != now.list.len() { continue; }
@@ -187,4 +188,18 @@ fn leaves_out_only_frames_that_look_the_same() {
         println!("at {k}: frames drawn standing {:?}, walking {:?}, doing tricks {:?}; most that anything had moved: {worst:.3} px", tally[0], tally[1], tally[2]);
         assert!(worst < 0.1, "{worst}"); assert!(tally[0].0 * 10 < tally[0].1 * 6 && tally[1].0 * 10 > tally[1].1 * 6);
     }
+}
+/// The quick look at eight pixels at once must agree with the plain one.
+#[test]
+fn quick_look_agrees() {
+    use owl::shapes::*; let mut r = 12345u32; let mut n = |a: f32, b: f32| { r = r.wrapping_mul(1664525).wrapping_add(1013904223); a + (b - a) * (r >> 8) as f32 / 16777216.0 };
+    let (mut yes, mut no) = (0, 0);
+    for i in 0..4000 {
+        let mut v = |s: f32, w: f32| [n(-s, s), n(-s, s), n(-s, s), w]; let mut along = v(1.0, 0.0); along[3] = along[0] * along[0] + along[1] * along[1] + along[2] * along[2];
+        let (a, b, t) = (v(1.0, 0.0), v(1.0, 0.0), v(20.0, 0.0)); let (mut at, right, down) = (v(1.0, 0.0), v(0.03, 0.0), v(0.03, 0.0)); for j in 0..3 { at[j] -= (right[j] + down[j]) * 30.0; }
+        let h = Hide { at, right, down, along, toward: [t[0], t[1], t[2], n(-9.0, 9.0)], a: [a[0], a[1], a[2], n(-0.5, 1.6)], b: [b[0], b[1], b[2], n(-0.5, 1.6)], rule: [if i % 2 == 0 { LAND } else { FOOT }, n(-40.0, 10.0), 1.0, 1.0], origin: [0.0; 4] };
+        let plain = (3..61).step_by(2).any(|y| (5..58).step_by(2).any(|x| { let (e, f) = h.at_pixel(x as f32 + 0.5, y as f32 + 0.5); f > 0.0 && e < 0.0 }));
+        assert_eq!(h.any_shown((5, 58), (3, 61), 2), plain, "case {i}"); if plain { yes += 1 } else { no += 1 }
+    }
+    println!("{yes} shown, {no} hidden"); assert!(yes > 400 && no > 400);
 }

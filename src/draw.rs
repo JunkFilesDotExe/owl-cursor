@@ -603,8 +603,7 @@ fn draw(room: &mut Room, cv: &mut Pen, x: &[f32; N], theme: Theme, bits: &[Parti
             if let To::List(l) = &mut cv.to {
                 let hide = o.hide((cv.ox, cv.oy, cv.k), part, what); let (l0, r0, t0, b0) = extent(&part.solids, (cv.ox, cv.oy, cv.k), (cv.w, cv.h));
                 // Is any of the visible body behind the part at all? A coarse look is enough.
-                let step = (cv.k * 1.5).max(2.0) as usize; let seen = |x: usize, y: usize| { let (e, f) = hide.at_pixel(x as f32 + 0.5, y as f32 + 0.5); f > 0.0 && e < 0.0 };
-                if !(t0..b0).step_by(step).any(|y| (l0..r0).step_by(step).any(|x| seen(x, y))) { continue; }
+                let step = (cv.k * 1.5).max(2.0) as usize; if !hide.any_shown((l0, r0), (t0, b0), step) { continue; }
                 l.hides.push(hide); let n = l.hides.len() - 1; (inside, edge) = (May::Inside(&[], n), May::Seam(&[], n));
             } else {
                 let at = if let Over::Beak = o { face.of(&head, cv, Some(part.extent(cv))); &*face } else { &*relief };
