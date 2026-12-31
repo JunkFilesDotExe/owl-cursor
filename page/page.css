@@ -1,10 +1,8 @@
 :root { color-scheme: light dark; --accent: #6a56cf; --on-accent: #fff;
-  --bg: #f1f0f6; --card: #fff; --line: #e2dfec; --text: #1f1c2c; --soft: #69647e; --well: #e9e6f3; --shadow: 0 1px 2px #2a23501a, 0 4px 14px #2a23500d;
-  --sky-a: #7d8fd6; --sky-b: #f0b9b0; --sky-c: #fbe3bd; --moon: #fff7dd; --glow: #fff4cf; --star: #fff; --star-on: .35; --hill-a: #8a7fbd; --hill-b: #594f8c; --bark: #54402f; --bark-light: #7d6047; --leaf: #5e8f5a; }
+  --bg: #f1f0f6; --card: #fff; --line: #e2dfec; --text: #1f1c2c; --soft: #69647e; --well: #e9e6f3; --shadow: 0 1px 2px #2a23501a, 0 4px 14px #2a23500d; }
 :root[data-colour="1"] { --accent: #a8622a; } :root[data-colour="2"] { --accent: #2f78ad; }
 @media (prefers-color-scheme: dark) {
-  :root { --accent: #a798ff; --on-accent: #17131f; --bg: #17151f; --card: #211e2c; --line: #322e42; --text: #ece9f6; --soft: #a19bb8; --well: #2b2739; --shadow: 0 1px 2px #0006;
-    --sky-a: #0f1030; --sky-b: #2b2762; --sky-c: #5a4384; --moon: #ffeebc; --glow: #ffe9ae; --star-on: 1; --hill-a: #29245a; --hill-b: #161334; --bark: #3a2b25; --bark-light: #5b463a; --leaf: #3f6b4a; }
+  :root { --accent: #a798ff; --on-accent: #17131f; --bg: #17151f; --card: #211e2c; --line: #322e42; --text: #ece9f6; --soft: #a19bb8; --well: #2b2739; --shadow: 0 1px 2px #0006; }
   :root[data-colour="1"] { --accent: #f0ab6b; } :root[data-colour="2"] { --accent: #8cc8f5; }
 }
 * { box-sizing: border-box; margin: 0; } [hidden] { display: none !important; }
@@ -16,10 +14,11 @@ main { display: grid; grid-template: minmax(0, 1fr) / 300px 1fr; height: 100%; }
 #owl { position: absolute; left: 0; top: 0; width: 100%; height: 100%; cursor: pointer; outline: none; }
 #hint { position: absolute; left: 50%; bottom: 26px; translate: -50% 0; padding: 5px 14px; border-radius: 99px; color: #fff; background: #171329a6; font-size: 13px; transition: opacity .5s; pointer-events: none; white-space: nowrap; }
 #owl:focus-visible ~ #hint { outline: 2px solid #fff; } .met #hint { opacity: 0; }
+/* The scene goes by the clock, not by the theme: page.js sets these colours. */
 .sky-a { stop-color: var(--sky-a) } .sky-b { stop-color: var(--sky-b) } .sky-c { stop-color: var(--sky-c) } .glow-a { stop-color: var(--glow); stop-opacity: .5 } .glow-b { stop-color: var(--glow); stop-opacity: 0 }
-.moon { fill: var(--moon) } .hill-a { fill: var(--hill-a) } .hill-b { fill: var(--hill-b) } .bark { fill: var(--bark) } .bark-light { fill: var(--bark-light) } .leaf { fill: var(--leaf) }
-#stars { fill: var(--star); opacity: var(--star-on) }
-#snowcap { fill: #f6f9ff; display: none } .festive #snowcap { display: inline } .festive .leaf { display: none } #lights { display: none } .festive #lights { display: inline }
+#sun circle { fill: var(--sun) } #moon { fill: #ffeebc } #moon .dark { fill: #c9c6e6; opacity: .16 } #moon .spot { fill: #b99f6c; opacity: .22 } #clouds { fill: var(--cloud) } .hill-a { fill: var(--hill-a) } .hill-b { fill: var(--hill-b) } .bark { fill: var(--bark) } .bark-light { fill: var(--bark-light) } .leaf { fill: var(--leaf) }
+#stars { fill: #fff; opacity: var(--stars) }
+#snowcap { fill: var(--snow); display: none } .festive #snowcap { display: inline } .festive .leaf { display: none } #lights { display: none } .festive #lights { display: inline }
 #lights path { fill: none; stroke: #2c5a3f; stroke-width: 2 } #lights.on .odd, #lights:not(.on) .even { opacity: .4 }
 
 #side { display: flex; flex-direction: column; min-width: 0; min-height: 0; padding: 20px 26px 14px; }
