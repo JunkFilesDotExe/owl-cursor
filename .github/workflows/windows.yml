@@ -1,3 +1,4 @@
+# Every push is tested on Windows, in jobs that run side by side. Each keeps its compiled libraries for the next run.
 name: Windows
 on: [push, workflow_dispatch]
 permissions:
@@ -5,33 +6,18 @@ permissions:
 concurrency:
   group: windows-${{ github.ref }}
   cancel-in-progress: true
+env: { RUSTFLAGS: "-C target-feature=+crt-static" }
 jobs:
-  build:
+  # The program as people get it, on a real desktop.
+  program:
     runs-on: windows-latest
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/cache@v4
+        with: { path: "~/.cargo/registry\ntarget", key: "program-${{ hashFiles('Cargo.lock', '.github/workflows/windows.yml') }}" }
       - run: cargo build --release --locked
-        env: { RUSTFLAGS: "-C target-feature=+crt-static" }
-      - run: cargo test --release --locked -- --nocapture
-        env: { RUSTFLAGS: "-C target-feature=+crt-static" }
-      # In a folder of its own: this build takes its key from the test, and must never be mistaken for the real one.
-      - run: cargo test --release --locked --features test-updates,pretend-holidays --target-dir target/updates --test updater -- --nocapture --test-threads=1
-        env: { RUSTFLAGS: "-C target-feature=+crt-static" }
-      # In a folder of its own: this build has a clock that can be set, and must never be mistaken for the real one.
-      - run: cargo test --release --locked --features pretend-holidays --target-dir target/holidays --test holidays -- --nocapture --test-threads=1
-        env: { RUSTFLAGS: "-C target-feature=+crt-static" }
-      - name: Compile the shaders afresh and show them if they changed
-        if: always()
-        shell: pwsh
-        run: |
-          New-Item -ItemType Directory -Force target/shots | Out-Null
-          $env:OWL_SHADERS = "$pwd/target/shots"; $env:RUSTFLAGS = "-C target-feature=+crt-static"
-          cargo test --release --locked --test gpu -- --nocapture
-          foreach ($n in "vs", "ps") {
-            $a = [Convert]::ToBase64String([IO.File]::ReadAllBytes("$pwd/target/shots/owl.$n.bin")); $b = [Convert]::ToBase64String([IO.File]::ReadAllBytes("$pwd/src/owl.$n.bin"))
-            if ($a -ne $b) { "SHADER $n"; for ($i = 0; $i -lt $a.Length; $i += 4000) { "B64 $n " + $a.Substring($i, [Math]::Min(4000, $a.Length - $i)) } } else { "shader $n is current" }
-          }
+      - run: cargo test --release --locked --bins --test windows --test single -- --nocapture
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -39,3 +25,42 @@ jobs:
           path: |
             target/release/owl-cursor.exe
             target/shots
+  # The rest needs no finished program. The updater's and the holidays' tests build one with a key or a clock of their
+  # own, which must never be mistaken for the real one: it stays in the job that made it.
+  parts:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: owl, test: "--lib --examples --test owl --test party --test update -- --nocapture" }
+          - { name: updater, test: "--features test-updates,pretend-holidays --test updater -- --nocapture --test-threads=1" }
+          - { name: new-year, test: "--features pretend-holidays --test holidays -- --nocapture --test-threads=1 both_scenes not_now" }
+          - { name: winter, test: "--features pretend-holidays --test holidays -- --nocapture --test-threads=1 --skip both_scenes --skip not_now" }
+    name: ${{ matrix.name }}
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/cache@v4
+        with: { path: "~/.cargo/registry\ntarget", key: "${{ matrix.name }}-${{ hashFiles('Cargo.lock', '.github/workflows/windows.yml') }}" }
+      - run: cargo test --profile quick --locked ${{ matrix.test }}
+  # The card against the processor, and the shaders compiled afresh. If they changed, the log shows the new ones.
+  card:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/cache@v4
+        with: { path: "~/.cargo/registry\ntarget", key: "card-${{ hashFiles('Cargo.lock', '.github/workflows/windows.yml') }}" }
+      - run: cargo test --profile quick --locked --test gpu -- --nocapture
+      - name: Compile the shaders afresh and show them if they changed
+        if: always()
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force target/shots | Out-Null
+          $env:OWL_SHADERS = "$pwd/target/shots"
+          cargo test --profile quick --locked --test gpu -- --nocapture
+          foreach ($n in "vs", "ps") {
+            $a = [Convert]::ToBase64String([IO.File]::ReadAllBytes("$pwd/target/shots/owl.$n.bin")); $b = [Convert]::ToBase64String([IO.File]::ReadAllBytes("$pwd/src/owl.$n.bin"))
+            if ($a -ne $b) { "SHADER $n"; for ($i = 0; $i -lt $a.Length; $i += 4000) { "B64 $n " + $a.Substring($i, [Math]::Min(4000, $a.Length - $i)) } } else { "shader $n is current" }
+          }
