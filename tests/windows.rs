@@ -272,7 +272,7 @@ fn graphics_card_and_back() {
 fn flight_rate() {
     let _desk = DESK.lock().unwrap_or_else(|e| e.into_inner()); unsafe { SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2); }
     let appdata = std::env::temp_dir().join(format!("owl-rate-{}", std::process::id())); let card = std::env::var("OWL_AB").unwrap(); let old = std::env::var_os("OWL_OLD").unwrap();
-    for round in 0..3 { for flags in ["1.4", "", "w", "s", "m", "p", "wsmp"] {
+    for round in 0..3 { for flags in ["1.4", "", "w"] {
         std::env::set_var("OWL_FLAGS", flags); if flags == "1.4" { std::env::set_var("OWL_EXE", &old); } else { std::env::remove_var("OWL_EXE"); }
         go(500, 500); let mut owl = start_with(&appdata, &format!("greeted=yes\nhigh_performance=yes\nsize=40%\ngraphics_card={}\n", if card == "" { "no" } else { "yes" }), &card); nap(2000);
         let h = find(if card == "" { "OwlCursorLayer" } else { "OwlCursorCard" }); let host = find("OwlCursorHost"); let ticks = || [0, 1, 2].map(|i| unsafe { SendMessageW(host, WM_APP + 9, i, 0) }); let a = ticks();

@@ -134,9 +134,15 @@ pub fn main() {
             if moving != ANIMATING.swap(moving, Relaxed) && moving { pacer.thread().unpark(); }
             // A gaming mouse sends a thousand messages a second or more. Waking up for each costs more than drawing the
             // owl, so they wait for the next frame. Only an owl that is resting with its eyes open wakes for them.
+<<<<<<< HEAD
             let news = if !flag('w') && (moving || a.away || a.paused) { QS_ALLINPUT & !QS_RAWINPUT } else { QS_ALLINPUT };
             // If the screen stops refreshing (locked, asleep), the time limit keeps things going.
             let woke = if moving { MsgWaitForMultipleObjectsEx(1, &next_frame, 40, news, MWMO_INPUTAVAILABLE) } else { MsgWaitForMultipleObjectsEx(0, null(), idle, news, MWMO_INPUTAVAILABLE) };
+=======
+            let news = if moving || a.away || a.paused { QS_ALLINPUT & !QS_RAWINPUT } else { QS_ALLINPUT };
+            // If the screen skips a refresh, or stops (locked, asleep), the time limit keeps things going.
+            let woke = if moving { MsgWaitForMultipleObjectsEx(1, &next_frame, 25, news, MWMO_INPUTAVAILABLE) } else { MsgWaitForMultipleObjectsEx(0, null(), idle, news, MWMO_INPUTAVAILABLE) };
+>>>>>>> fix/missed-refresh
             a.raw_all();
             let mut n = 0;
             while n < 500 && PeekMessageW(&mut msg, null_mut(), 0, 0, PM_REMOVE) != 0 {
