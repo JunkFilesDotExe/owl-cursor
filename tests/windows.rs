@@ -225,12 +225,13 @@ fn what_it_costs() {
         if card != "" { wait_for("the card to draw", 5000, || shown("OwlCursorCard")); }
         let ready = t.elapsed().as_millis();
         nap(2500); let c = cycles(&owl); nap(3000); let idle = share(c, cycles(&owl));
-        let c = cycles(&owl); let (mut seen, mut last) = (0, (0, 0));
-        for n in 0..200 {
-            let a = n as f32 * 0.09; let p = (500 + (a.cos() * 250.0) as i32, 380 + (a.sin() * 200.0) as i32); go(p.0, p.1); nap(15);
-            let r = layer_at(); if (r.0, r.1) != last { seen += 1; last = (r.0, r.1); }
+        // Count how often it really moves, looking far more often than the screen refreshes.
+        let c = cycles(&owl); let t = std::time::Instant::now(); let (mut n, mut seen, mut last) = (0, 0, (0, 0));
+        while t.elapsed() < Duration::from_secs(3) {
+            if t.elapsed().as_millis() / 8 >= n { n += 1; let a = t.elapsed().as_secs_f32() * 6.0; go(500 + (a.cos() * 250.0) as i32, 380 + (a.sin() * 200.0) as i32); }
+            let r = layer_at(); if (r.0, r.1) != last { seen += 1; last = (r.0, r.1); } std::thread::sleep(Duration::from_micros(500));
         }
-        let busy = share(c, cycles(&owl)); println!("the owl moved in {seen} of 200 looks"); assert!(seen > if card == "" { 120 } else { 20 }, "the owl does not keep up");
+        let busy = share(c, cycles(&owl)); println!("the owl moved {} times a second", seen / 3); assert!(seen / 3 > if card == "" { 30 } else { 4 }, "the owl does not keep up");
         println!("COST, {size}, high performance {fast}, card {card:?}, {hz} Hz screen, ready in {ready} ms: {idle:.1}% of one core standing, {busy:.1}% flying, {:.1} MB memory", mem_mb(&owl));
         quit(&mut owl);
     }
