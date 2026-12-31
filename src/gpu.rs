@@ -97,6 +97,8 @@ impl Gpu {
     }
     /// Everything that `Sheet::show` does short of showing it, for measuring.
     pub fn rehearse(&mut self, w: u32, h: u32, s: &Shapes) -> Res<()> { unsafe { let t = self.texture(w, h, D3D11_USAGE_DEFAULT, D3D11_BIND_RENDER_TARGET.0 as u32, 0)?; let v = self.view(&t)?; self.draw(&v, w, h, s)?; self.ctx.Flush(); Ok(()) } }
+    /// How many frames may wait to be shown: one for each window that is drawn on, or they would hold each other up.
+    pub fn queue(&self, n: u32) -> Res<()> { unsafe { self.dev.cast::<IDXGIDevice1>()?.SetMaximumFrameLatency(n) } }
     /// Milliseconds the card itself spent on a recent frame, if it says.
     pub fn busy(&self) -> Option<f32> { self.clocks.last }
 
@@ -141,7 +143,7 @@ impl Sheet {
     /// # Safety
     /// `window` must be a live window of this thread.
     pub unsafe fn new(g: &Gpu, window: isize, w: u32, h: u32) -> Res<Sheet> {
-        let dx: IDXGIDevice1 = g.dev.cast()?; dx.SetMaximumFrameLatency(1)?; let factory: IDXGIFactory2 = dx.GetAdapter()?.GetParent()?;
+        let dx: IDXGIDevice1 = g.dev.cast()?; g.queue(1)?; let factory: IDXGIFactory2 = dx.GetAdapter()?.GetParent()?;
         let chain = factory.CreateSwapChainForComposition(&g.dev, &DXGI_SWAP_CHAIN_DESC1 { Width: w, Height: h, Format: DXGI_FORMAT_B8G8R8A8_UNORM, SampleDesc: DXGI_SAMPLE_DESC { Count: 1, Quality: 0 }, BufferUsage: DXGI_USAGE_RENDER_TARGET_OUTPUT, BufferCount: 2, SwapEffect: DXGI_SWAP_EFFECT_FLIP_SEQUENTIAL, AlphaMode: DXGI_ALPHA_MODE_PREMULTIPLIED, Scaling: DXGI_SCALING_STRETCH, ..Default::default() }, None)?;
         let comp: IDCompositionDevice = DCompositionCreateDevice(&dx)?; let target = comp.CreateTargetForHwnd(HWND(window as _), true)?; let visual = comp.CreateVisual()?;
         visual.SetContent(&chain)?; target.SetRoot(&visual)?; comp.Commit()?;

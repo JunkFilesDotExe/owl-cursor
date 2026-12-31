@@ -18,7 +18,7 @@ const KEY: i32 = 20; const NOTE: i32 = 30; const COST: i32 = 31;
 /// Layout, in units of 1/96 inch.
 const STRIP: i32 = 190; const WIDE: i32 = 560; const TALL: i32 = 516;
 
-pub struct Panel { pub hwnd: HWND, dpi: i32, fonts: [HFONT; 2], look: (f32, f32), born: Instant, focus: HWND, pix: Pixmap, dc: HDC, bmp: HBITMAP, bits: *mut u8 }
+pub struct Panel { pub hwnd: HWND, dpi: i32, fonts: [HFONT; 2], look: (f32, f32), born: Instant, focus: HWND, pix: Pixmap, dc: HDC, bmp: HBITMAP, bits: *mut u8, pose: [f32; N], drawn: Option<Look>, on_card: bool, list: owl::shapes::Shapes }
 impl Drop for Panel { fn drop(&mut self) { unsafe { for f in self.fonts { DeleteObject(f); } DeleteDC(self.dc); if !self.bmp.is_null() { DeleteObject(self.bmp); } } } }
 
 pub unsafe fn register(inst: HINSTANCE) {
@@ -37,7 +37,7 @@ unsafe extern "system" fn proc(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LRESULT
             a.set.scale = SendMessageW(l as HWND, TBM_GETPOS, 0, 0) as f32 * 0.05; a.show_scale();
             if (w & 0xFFFF) as u32 == TB_ENDTRACK { a.save(); }
         }
-        WM_TIMER => { let p = a.panel.as_ref().unwrap(); let r = RECT { left: 0, top: 0, right: p.px(STRIP), bottom: p.px(TALL) }; InvalidateRect(h, &r, 0); if a.meter.look() { a.show_cost(); } }
+        WM_TIMER => { a.show_preview(); if a.meter.look() { a.show_cost(); } }
         WM_PAINT => { let theme = THEMES[a.set.theme].1; a.panel.as_mut().unwrap().paint(theme); }
         WM_CTLCOLORSTATIC => { SetTextColor(w as HDC, if GetDlgCtrlID(l as HWND) == NOTE || GetDlgCtrlID(l as HWND) == COST { 0x6b5f56 } else { 0x2a211c }); SetBkMode(w as HDC, TRANSPARENT as i32); return GetStockObject(WHITE_BRUSH) as LRESULT; }
         // Dragging the window takes over the message loop; keep the owl alive meanwhile.
@@ -49,7 +49,7 @@ unsafe extern "system" fn proc(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LRESULT
             SetWindowPos(h, null_mut(), r.left, r.top, r.right - r.left, r.bottom - r.top, SWP_NOZORDER | SWP_NOACTIVATE); a.fill_panel();
         }
         REBUILD => a.fill_panel(),
-        WM_CLOSE => { a.panel = None; DestroyWindow(h); }
+        WM_CLOSE => { a.card.end_preview(); a.panel = None; DestroyWindow(h); }
         _ => return DefWindowProcW(h, m, w, l),
     }
     0
@@ -59,23 +59,29 @@ impl Panel {
     fn px(&self, v: i32) -> i32 { (v * self.dpi + 48) / 96 }
     unsafe fn kid(&self, i: i32) -> HWND { GetDlgItem(self.hwnd, i) }
 
+    /// The size of the strip that the owl is on, where on it the owl stands, and how big it is.
+    fn strip(&self) -> (i32, i32, f32, f32, f32) { let (w, h) = (self.px(STRIP), self.px(TALL)); (w, h, w as f32 * 0.5, h as f32 * 0.66, self.dpi as f32 / 96.0 * 1.85) }
+    /// Look at the pointer, breathe, and blink now and then.
+    unsafe fn move_owl(&mut self) {
+        let (_, _, ox, oy, k) = self.strip(); let mut at = POINT { x: 0, y: 0 }; GetCursorPos(&mut at); ScreenToClient(self.hwnd, &mut at);
+        let aim = |v: f32| (v / (260.0 * k)).clamp(-1.0, 1.0); let (tx, ty) = (aim(at.x as f32 - ox), aim(oy - 62.0 * k - at.y as f32));
+        self.look = (lerp(self.look.0, tx, 0.22), lerp(self.look.1, ty, 0.22));
+        let mut x = REST; let (gx, gy) = self.look; let t = self.born.elapsed().as_secs_f32();
+        x[YAW] = gx * 0.45; x[HYAW] = gx * 1.0; x[HPITCH] = -gy * 0.4; x[GX] = gx; x[GY] = gy; x[SQUASH] = (t * 2.2).sin() * 0.012;
+        if t % 4.3 > 4.15 { x[LID] = 1.0; }
+        self.pose = x;
+    }
+    /// The strip and, unless the graphics card draws it, the owl on it.
     unsafe fn paint(&mut self, theme: Theme) {
-        let (w, h) = (self.px(STRIP), self.px(TALL)); let k = self.dpi as f32 / 96.0 * 1.85;
+        let (w, h, ox, oy, k) = self.strip();
         let mut ps = std::mem::zeroed(); let dc = BeginPaint(self.hwnd, &mut ps);
         if self.pix.width() as i32 != w || self.bmp.is_null() {
             let (b, bits) = layer::dib(w, h);
             if let (false, Some(p)) = (b.is_null(), Pixmap::new(w as u32, h as u32)) { SelectObject(self.dc, b); if !self.bmp.is_null() { DeleteObject(self.bmp); } (self.bmp, self.bits, self.pix) = (b, bits, p); }
         }
         if !self.bmp.is_null() {
-            let mut at = POINT { x: 0, y: 0 }; GetCursorPos(&mut at); ScreenToClient(self.hwnd, &mut at);
-            let (ox, oy) = (w as f32 * 0.5, h as f32 * 0.66);
-            let aim = |v: f32| (v / (260.0 * k)).clamp(-1.0, 1.0); let (tx, ty) = (aim(at.x as f32 - ox), aim(oy - 62.0 * k - at.y as f32));
-            self.look = (lerp(self.look.0, tx, 0.22), lerp(self.look.1, ty, 0.22));
-            let mut x = REST; let (gx, gy) = self.look; let t = self.born.elapsed().as_secs_f32();
-            x[YAW] = gx * 0.45; x[HYAW] = gx * 1.0; x[HPITCH] = -gy * 0.4; x[GX] = gx; x[GY] = gy; x[SQUASH] = (t * 2.2).sin() * 0.012;
-            if t % 4.3 > 4.15 { x[LID] = 1.0; }
             self.pix.fill(Color::from_rgba8(222, 228, 236, 255));
-            draw_owl(&mut Canvas { px: &mut self.pix, ox, oy, k, alpha: 1.0 }, &x, theme, &[]);
+            if !self.on_card { draw_owl(&mut Canvas { px: &mut self.pix, ox, oy, k, alpha: 1.0 }, &self.pose, theme, &[]); }
             layer::copy_bgra(&self.pix, self.bits);
             BitBlt(dc, 0, 0, w, h, self.dc, 0, 0, SRCCOPY);
         }
@@ -96,7 +102,7 @@ impl App {
         let (w, h, a) = (r.right - r.left, r.bottom - r.top, mi.rcWork);
         let hwnd = CreateWindowExW(0, wide(CLASS).as_ptr(), wide("Owl Cursor").as_ptr(), style, (a.left + a.right - w) / 2, (a.top + a.bottom - h) / 2, w, h, null_mut(), null_mut(), self.inst, null());
         let Some(pix) = Pixmap::new(1, 1) else { return }; if hwnd.is_null() { return; }
-        self.panel = Some(Panel { hwnd, dpi, fonts: [null_mut(); 2], look: (0.0, 0.0), born: Instant::now(), focus: null_mut(), pix, dc: CreateCompatibleDC(null_mut()), bmp: null_mut(), bits: null_mut() });
+        self.panel = Some(Panel { hwnd, dpi, fonts: [null_mut(); 2], look: (0.0, 0.0), born: Instant::now(), focus: null_mut(), pix, dc: CreateCompatibleDC(null_mut()), bmp: null_mut(), bits: null_mut(), pose: REST, drawn: None, on_card: false, list: Default::default() });
         self.fill_panel();
         SetTimer(hwnd, 1, 33, None); ShowWindow(hwnd, SW_SHOW); SetForegroundWindow(hwnd);
     }
@@ -150,6 +156,15 @@ impl App {
         if let Some(p) = &self.panel { InvalidateRect(p.hwnd, null(), 1); }
     }
 
+    /// The owl beside the controls. When the card draws the other one, it draws this one too.
+    unsafe fn show_preview(&mut self) {
+        let theme = THEMES[self.set.theme].1; let Some(p) = &mut self.panel else { return }; p.move_owl();
+        let (w, h, ox, oy, k) = p.strip(); let look = Look { pose: p.pose, at: (ox, oy), k, theme, marker: None, bits: false };
+        if p.on_card == (self.card.state == State::On) && p.drawn.as_ref().is_some_and(|d| d.same(&look)) { return; }
+        let was = p.on_card; list_owl(&mut p.list, (w as u32, h as u32), (ox, oy, k), &p.pose, theme, &[], None);
+        p.on_card = self.card.preview(p.hwnd, w as u32, h as u32, &p.list); p.drawn = Some(look);
+        if !p.on_card || !was { let r = RECT { left: 0, top: 0, right: w, bottom: h }; InvalidateRect(p.hwnd, &r, 0); }
+    }
     /// Make the controls say what the settings are.
     pub unsafe fn show_panel(&self) {
         let Some(p) = &self.panel else { return };

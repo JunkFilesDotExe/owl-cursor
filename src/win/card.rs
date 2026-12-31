@@ -14,7 +14,7 @@ pub const CLASS: &str = "OwlCursorCard";
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum State { Off, Starting, On, None, Lost }
 pub struct Card { pub state: State, on: Option<On>, coming: Option<Receiver<Result<Gpu, ()>>>, again: Instant, losses: u32, software: bool, lose_after: Option<u32>, pub list: Shapes }
-struct On { sheet: Sheet, gpu: Gpu, hwnd: HWND, shown: bool, frames: u32, at: (i32, i32, u32, u32) }
+struct On { extra: Option<(HWND, Sheet)>, sheet: Sheet, gpu: Gpu, hwnd: HWND, shown: bool, frames: u32, at: (i32, i32, u32, u32) }
 impl Drop for On { fn drop(&mut self) { unsafe { DestroyWindow(self.hwnd); } } }
 
 impl Card {
@@ -49,6 +49,13 @@ impl Card {
         std::thread::spawn(move || { let _ = tell.send(Gpu::new(screen, software).map_err(|_| ())); });
         false
     }
+    /// Draw on the left end of the settings window. False if the card does not.
+    pub fn preview(&mut self, window: HWND, w: u32, h: u32, list: &Shapes) -> bool {
+        let Some(o) = &mut self.on else { return false };
+        if o.extra.as_ref().is_none_or(|e| e.0 != window) { o.extra = None; o.extra = unsafe { Sheet::new(&o.gpu, window as isize, w, h) }.ok().map(|s| (window, s)); let _ = o.gpu.queue(2); }
+        o.gpu.timed = false; o.extra.as_mut().is_some_and(|(_, s)| s.show(&mut o.gpu, w, h, list).is_ok())
+    }
+    pub fn end_preview(&mut self) { if let Some(o) = &mut self.on { o.extra = None; let _ = o.gpu.queue(1); } }
     fn fail(&mut self) { self.on = None; self.losses += 1; self.state = State::Lost; self.again = Instant::now() + Duration::from_secs(5); }
 
     /// Put `list` on the screen. False if the card would not: then the processor has to draw this frame.
@@ -71,7 +78,7 @@ impl On {
         let hwnd = CreateWindowExW(ex, wide(CLASS).as_ptr(), wide("Owl Cursor").as_ptr(), WS_POPUP, 0, 0, w as i32, h as i32, null_mut(), null_mut(), inst, null_mut());
         if hwnd.is_null() { return None; }
         SetLayeredWindowAttributes(hwnd, 0, 255, LWA_ALPHA);
-        match Sheet::new(&gpu, hwnd as isize, w, h) { Ok(sheet) => Some(On { sheet, gpu, hwnd, shown: false, frames: 0, at: (0, 0, w, h) }), Err(_) => { DestroyWindow(hwnd); None } }
+        match Sheet::new(&gpu, hwnd as isize, w, h) { Ok(sheet) => Some(On { extra: None, sheet, gpu, hwnd, shown: false, frames: 0, at: (0, 0, w, h) }), Err(_) => { DestroyWindow(hwnd); None } }
     }
 }
 
