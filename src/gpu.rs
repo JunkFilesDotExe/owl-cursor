@@ -17,6 +17,8 @@ struct Frame { size: [f32; 4], hides: [Hide; HIDES] }
 
 pub struct Gpu {
     pub name: String,
+    /// Ask the card how long each frame takes it.
+    pub timed: bool,
     dev: ID3D11Device, ctx: ID3D11DeviceContext, vs: ID3D11VertexShader, ps: ID3D11PixelShader, layout: ID3D11InputLayout,
     list: ID3D11Buffer, frame: ID3D11Buffer, over: ID3D11BlendState, most: ID3D11BlendState, raster: ID3D11RasterizerState, clocks: Clocks, set: bool,
 }
@@ -62,7 +64,7 @@ impl Gpu {
             dev.CreateBlendState(&d, Some(&mut b))?; made(b) };
         let mut raster = None; dev.CreateRasterizerState(&D3D11_RASTERIZER_DESC { FillMode: D3D11_FILL_SOLID, CullMode: D3D11_CULL_NONE, DepthClipEnable: true.into(), ..Default::default() }, Some(&mut raster))?;
         Ok(Gpu {
-            name, vs: made(v)?, ps: made(p)?, layout: made(layout)?, list: buffer(ROOM * size_of::<Shape>(), D3D11_BIND_VERTEX_BUFFER)?, frame: buffer(size_of::<Frame>(), D3D11_BIND_CONSTANT_BUFFER)?,
+            name, timed: false, vs: made(v)?, ps: made(p)?, layout: made(layout)?, list: buffer(ROOM * size_of::<Shape>(), D3D11_BIND_VERTEX_BUFFER)?, frame: buffer(size_of::<Frame>(), D3D11_BIND_CONSTANT_BUFFER)?,
             over: blend(D3D11_BLEND_INV_SRC_ALPHA, D3D11_BLEND_OP_ADD)?, most: blend(D3D11_BLEND_ONE, D3D11_BLEND_OP_MAX)?, raster: made(raster)?, clocks: Clocks::new(&dev), set: false, dev, ctx,
         })
     }
@@ -85,12 +87,12 @@ impl Gpu {
         let n = s.list.len().min(ROOM); let shadow = s.shadow.min(n);
         self.write(&self.frame, std::slice::from_ref(&f))?; self.write(&self.list, &s.list[..n])?;
         if !self.set { self.set_up(); }
-        let c = &self.ctx; self.clocks.start(c);
+        let c = &self.ctx; if self.timed { self.clocks.start(c); }
         c.ClearRenderTargetView(onto, &[0.0; 4]); c.OMSetRenderTargets(Some(&[Some(onto.clone())]), None);
         c.RSSetViewports(Some(&[D3D11_VIEWPORT { Width: w as f32, Height: h as f32, MaxDepth: 1.0, ..Default::default() }]));
         c.OMSetBlendState(&self.most, None, !0); c.DrawInstanced(6, shadow as u32, 0, 0);
         c.OMSetBlendState(&self.over, None, !0); c.DrawInstanced(6, (n - shadow) as u32, 0, shadow as u32);
-        self.clocks.stop(c);
+        if self.timed { self.clocks.stop(c); }
         Ok(())
     }
     /// Everything that `Sheet::show` does short of showing it, for measuring.

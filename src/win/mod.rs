@@ -303,7 +303,7 @@ impl App {
         if !self.set.card { if self.card.state != card::State::Off { self.card.stop(); } }
         else if self.card.ready(mon as isize, self.inst, (w, h)) {
             list_owl(&mut self.card.list, (w, h), (ox, oy, ks), self.owl.pose(), THEMES[self.set.theme].1, &self.owl.bits, spot);
-            if self.card.present(wx as i32, wy as i32, w, h) { self.layer.hide(); return; }
+            if self.card.present(wx as i32, wy as i32, w, h, self.panel.is_some()) { self.layer.hide(); return; }
         }
         if !self.layer.begin(w, h) { return; }
         let mut cv = Canvas { px: &mut self.layer.pix, ox, oy, k: ks, alpha: 1.0 };
