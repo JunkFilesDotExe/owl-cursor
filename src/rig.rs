@@ -54,6 +54,7 @@ channels! {
     BOARD  = 12.0, 0.55,  0.0, 150.0;  // a sign held up: 0 put away, 1 in the right wing, -1 in the left
     SAYS   = 30.0, 1.00,  0.0, 4000.0; // the number on it
     HORN   = 16.0, 0.60,  0.0, 60.0;   // a party horn: 0 none, 1 in the beak, 2 blown
+    SNOW   = 30.0, 1.00,  0.0, 30.0;   // how much of it lies on the owl: 0 none, 1 as much as will stay
     SIZE   = 13.0, 0.75,  1.0, 130.0;
 }
 

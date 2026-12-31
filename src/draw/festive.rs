@@ -46,9 +46,11 @@ pub(super) fn hat(x: &[f32; N], head: &Ellipsoid, z: f32, near_tuft: Option<(f32
     }
     // The tuft on our side of the hat stands in front of it. Its foot is part of the head, so only the rest gets an edge.
     if let Some((s, [b, t])) = near_tuft { if s < 0.0 || slip < 0.25 {
-        let cut = 0.3; let upper = (b.0.lerp(t.0, cut), lerp(b.1, t.1, cut));
+        // In deep snow, only what sticks out of it.
+        let snow = smooth(x[SNOW] * 2.5 - 0.6); let cut = lerp(0.3, 0.42, snow); let upper = (b.0.lerp(t.0, cut), lerp(b.1, t.1, cut));
         parts.push(Part { z: z + 0.08, solids: vec![(Solid::Skin(vec![upper, t]), p.head)], marks: vec![], rim: Some(p.rim), over: None });
-        parts.push(Part { z: z + 0.09, solids: vec![(Solid::Skin(vec![b, t]), p.head)], marks: vec![], rim: None, over: None });
+        if snow < 0.5 { parts.push(Part { z: z + 0.09, solids: vec![(Solid::Skin(vec![b, t]), p.head)], marks: vec![], rim: None, over: None }); }
+        else { let (o, i) = (b.0.lerp(t.0, 0.30), upper.1 * 0.72 * snow); let across = head.m * v3(4.2, 0., 0.); parts.push(Part { z: z + 0.09, solids: vec![(Solid::Skin(vec![(o - across, i), (o + across, i)]), SNOW_WHITE)], marks: vec![], rim: Some(SHADE), over: None }); }
     } }
 }
 
@@ -117,7 +119,27 @@ pub(super) fn bit(cv: &mut Pen, b: &Particle, outline: u32) -> bool {
             let k = ((b.life - b.age) * 4.0).clamp(0.0, 1.0) * smooth(b.age * 9.0 + 0.2); if k < 0.05 { return true; } let (s, c) = b.rot.sin_cos(); let (w, h) = (3.2 * k, 2.1 * k * (0.35 + 0.65 * (b.rot * 1.7).cos().abs()));
             cv.fill(&[(-w, -h), (w, -h), (w, h), (-w, h)].map(|(x, y)| (b.x + x * c - y * s, b.y + x * s + y * c)), rgb);
         }
+        Bit::Flake => { let g = smooth(b.age * 3.0) * smooth((b.life - b.age) * 5.0); if g > 0.05 { cv.dot((b.x, b.y), (b.rot + 0.9) * g, SHADE); cv.dot((b.x, b.y), b.rot * g, SNOW_WHITE); } }
         _ => return false,
     }
     true
+}
+
+const SNOW_WHITE: u32 = 0xfbfdff; const SHADE: u32 = 0x9dbbd8;
+/// Snow on top of the head: a cap that hangs down a little unevenly.
+pub(super) fn snow_on_head(x: &[f32; N], head: &Ellipsoid, z: f32, parts: &mut Vec<Part>) {
+    let k = x[SNOW].clamp(0.0, 1.0); if k < 0.04 { return; }
+    // It lies where up is, however the head is held, and slides off a head that hangs upside down.
+    let up = head.m.t() * v3(0., 1.0, 0.12); if up.y < 0.35 { return; }
+    let side = up.cross(v3(0., 0., 1.)).unit(); let ahead = side.cross(up); let wide = lerp(0.30, 0.86, smooth(k * 1.3)); let deep = lerp(0.6, 2.4, k);
+    let on = |a: f32, w: f32| { let d = up * w.cos() + (side * a.cos() + ahead * a.sin()) * w.sin(); let q = d.div(head.r); head.c + head.m * (d * (1.0 / q.len())) };
+    let mut cap: Vec<(V3, f32)> = (0..14).map(|i| (on(i as f32 / 14.0 * TAU, wide), deep * 0.6)).collect(); cap.extend((0..8).map(|i| (on(i as f32 / 8.0 * TAU, wide * 0.55), deep * 1.05))); cap.push((on(0.0, 0.0), deep * 1.15));
+    let mut solids = vec![(Solid::Hull(cap), SNOW_WHITE)];
+    for (i, l) in [0.16f32, 0.05, 0.20, 0.10, 0.02, 0.18, 0.07, 0.14, 0.03].into_iter().enumerate() { let a = (i as f32 + 0.3) / 9.0 * TAU; if (on(a, wide) - head.c).z > -4.0 { solids.push((Solid::Skin(vec![(on(a, wide * 0.9), deep * 0.9), (on(a, wide + l * k), deep * 0.72)]), SNOW_WHITE)); } }
+    parts.push(Part { z: z + 0.1, solids, marks: vec![], rim: Some(SHADE), over: None });
+}
+/// And on the shoulder of a folded wing, if that is on our side.
+pub(super) fn snow_on_wing(x: &[f32; N], [a, b]: [V3; 2], side: f32, z: f32, parts: &mut Vec<Part>) {
+    let k = smooth(x[SNOW] * 1.4 - 0.3); if k < 0.05 || side < -0.35 { return; }
+    let mid = a.lerp(b, 0.75); parts.push(Part { z, solids: vec![(Solid::Skin(vec![(a, 3.0 * k), (mid, 2.3 * k)]), SNOW_WHITE)], marks: vec![], rim: Some(SHADE), over: None });
 }

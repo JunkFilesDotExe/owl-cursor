@@ -526,6 +526,7 @@ impl Owl {
             if b.life >= RESTING { continue; }
             b.age += dt; b.x += b.vx * dt; b.y += b.vy * dt;
             match b.kind { Bit::Feather => { b.vy -= 95.0 * dt; b.vx *= 1.0 - 1.5 * dt; b.vy = b.vy.max(-26.0); b.rot += (b.age * 7.0).sin() * 3.0 * dt; } Bit::Zed => { b.rot = (b.age * 2.5).sin() * 0.25; }
+                Bit::Flake => { b.x += (b.age * 1.7 + b.life * 9.0).sin() * 9.0 * dt; }
                 Bit::Rocket => { b.vy -= 90.0 * dt; }
                 Bit::Spark(_) => { let drag = (-1.9 * dt).exp(); b.vx *= drag; b.vy = b.vy * drag - 46.0 * dt; }
                 // Paper falls slowly, swinging, and then it lies there.
