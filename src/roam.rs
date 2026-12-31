@@ -77,9 +77,9 @@ pub struct Ball { pub x: f32, pub y: f32, pub speed: f32 }
 pub struct Around<'a> { pub world: &'a World, pub pointer: (f32, f32), /** Seconds since anybody touched the mouse or the keyboard. */ pub idle: f32, pub ball: Option<Ball> }
 
 /// `at`: where the point is that the owl follows. `on`: what it stands on there.
-pub struct Roam { pub at: (f32, f32), on: Option<isize>, pub fit: f32, unit: f32, doing: Doing, left: u32, leapt: f32, shun: Vec<(isize, f32)>, clock: f32, seed: u32, /** It has nowhere to be. */ pub gone: bool }
+pub struct Roam { pub at: (f32, f32), on: Option<isize>, pub fit: f32, unit: f32, doing: Doing, left: u32, leapt: f32, shun: Vec<(isize, f32)>, clock: f32, seed: u32, /** It has nowhere to be. */ pub gone: bool, /** For tests: rests go by this many times faster. */ pub hurry: f32 }
 impl Roam {
-    pub fn new(at: (f32, f32), seed: u32) -> Roam { Roam { at, on: None, fit: 1.0, unit: 1.0, doing: Doing::Rest(0.0), left: 3, leapt: -9.0, shun: vec![], clock: 0.0, seed: seed | 1, gone: false } }
+    pub fn new(at: (f32, f32), seed: u32) -> Roam { Roam { at, on: None, fit: 1.0, unit: 1.0, doing: Doing::Rest(0.0), left: 3, leapt: -9.0, shun: vec![], clock: 0.0, seed: seed | 1, gone: false, hurry: 1.0 } }
     fn rnd(&mut self) -> f32 { self.seed ^= self.seed << 13; self.seed ^= self.seed >> 17; self.seed ^= self.seed << 5; (self.seed >> 8) as f32 / 16777216.0 }
     fn between(&mut self, a: f32, b: f32) -> f32 { a + (b - a) * self.rnd() }
     /// The window that it stands on or flies to.
@@ -150,7 +150,7 @@ impl Roam {
         }
         self.gone = false; if owl.is_tangled() { if !self.plays() { self.doing = Doing::Rest(4.0); } return None; }
         match self.doing {
-            Doing::Rest(left) => if left > 0.0 { self.doing = Doing::Rest(left - dt); } else { self.next(a); },
+            Doing::Rest(left) => if left > 0.0 { self.doing = Doing::Rest(left - dt * self.hurry); } else { self.next(a); },
             Doing::Walk { x, y, pace } => { if self.towards(x, y, pace * dt) { self.rest(); } }
             Doing::Fly { from, t, long, high } => { let t = t + dt; self.doing = if t >= long { Doing::Rest(self.between(5.0, 16.0)) } else { Doing::Fly { from, t, long, high } }; }
             Doing::Play(since) => {

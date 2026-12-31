@@ -63,7 +63,7 @@ struct App {
     last: Instant, next_look: Instant,
     last_input: u32, maybe_key: bool, last_key: Instant,
     card: card::Card, meter: card::Meter, hidden_since: Option<Instant>,
-    panel: Option<window::Panel>, page: Option<page::Page>, no_page: bool, /** Since when the introduction is due. */ welcome: Option<Instant>, install_failed: bool, #[cfg(feature = "try-out")] again: bool, keys_taken: [bool; 2],
+    panel: Option<window::Panel>, page: Option<page::Page>, no_page: bool, /** Since when the introduction is due. */ welcome: Option<Instant>, install_failed: bool, #[cfg(feature = "try-out")] again: bool, keys_taken: [bool; 3],
     away: bool, taskbar_created: u32, in_tick: bool, last_pointer: (f32, f32), /** What pushed the ball last. */ last_push: (f32, f32),
     /// The frame that is on the screen: who drew it, when, and what it shows.
     drawn: Option<(bool, Instant, Look)>,
@@ -114,7 +114,7 @@ pub fn main() {
             host, inst, set, paused: false, owl: Owl::new(std::process::id() ^ 0x5bd1e995), free: Default::default(), ring: Default::default(), layer, yarn: None, asks, last_failed: None,
             heard: Default::default(), held: [false; 3], last_raw_click: now,
             cursors: [(cur(IDC_ARROW), CursorKind::Arrow), (cur(IDC_HAND), CursorKind::Hand), (cur(IDC_IBEAM), CursorKind::Text), (cur(IDC_WAIT), CursorKind::Busy), (cur(IDC_APPSTARTING), CursorKind::Busy)],
-            cursor_gone: None, dpi: 0.0, menu: false, last: now, next_look: now, last_input: 0, maybe_key: false, last_key: now, card: card::Card::new(), meter: card::Meter::new(), hidden_since: None, panel: None, page: None, no_page: false, welcome: None, install_failed: false, #[cfg(feature = "try-out")] again: false, keys_taken: [false; 2], away: false,
+            cursor_gone: None, dpi: 0.0, menu: false, last: now, next_look: now, last_input: 0, maybe_key: false, last_key: now, card: card::Card::new(), meter: card::Meter::new(), hidden_since: None, panel: None, page: None, no_page: false, welcome: None, install_failed: false, #[cfg(feature = "try-out")] again: false, keys_taken: [false; 3], away: false,
             taskbar_created: RegisterWindowMessageW(wide("TaskbarCreated").as_ptr()), in_tick: false, last_pointer: (0., 0.), last_push: (0., 0.), drawn: None, news: None, updates, asked_where: now, asked: None, holiday: holiday::Holiday::new(), tangled_at: None, born: now,
         });
         APP = &mut *boxed;

@@ -36,6 +36,7 @@ impl App {
     pub unsafe fn roam(&mut self, now: Instant, dt: Duration, i: Input, (px, py): (i32, i32), heard: &Heard) -> Input {
         let idle = self.idle_for(); let id = std::process::id() ^ now.elapsed().subsec_nanos() ^ self.last_input;
         let roam = self.free.roam.get_or_insert_with(|| Roam::new((self.owl.x, self.owl.y), id.wrapping_mul(2654435761)));
+        #[cfg(feature = "pretend-holidays")] { roam.hurry = std::env::var("OWL_HURRY").ok().and_then(|s| s.parse().ok()).unwrap_or(1.0); }
         if let Some(w) = &self.free.world {
             let ball = self.yarn.as_ref().filter(|y| y.placed).map(|y| Ball { x: y.x, y: y.y, speed: y.vx.hypot(y.vy) });
             if let Some(t) = roam.step(dt.as_secs_f32().min(0.1), &Around { world: w, pointer: (i.x, i.y), idle, ball }, &self.owl) { self.owl.play(t); }
