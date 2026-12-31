@@ -13,10 +13,10 @@ use windows_sys::Win32::UI::{Controls::*, HiDpi::*, Input::KeyboardAndMouse::*, 
 pub const CLASS: &str = "OwlCursorSettings";
 const REBUILD: u32 = WM_APP + 1;
 const TBM_GETPOS: u32 = WM_USER; // missing from windows-sys
-const COLOUR: i32 = 10; const SIZE_BAR: i32 = 11; const LANGUAGE: i32 = 12; const FAST: i32 = 13; const YARN: i32 = 14; const HIDE: i32 = 15; const AUTO: i32 = 16; const CARD: i32 = 17; const SMOOTH: i32 = 18;
+const COLOUR: i32 = 10; const SIZE_BAR: i32 = 11; const LANGUAGE: i32 = 12; const FAST: i32 = 13; const YARN: i32 = 14; const HIDE: i32 = 15; const AUTO: i32 = 16; const CARD: i32 = 17; const SMOOTH: i32 = 18; const CHECK: i32 = 19;
 const KEY: i32 = 20; const NOTE: i32 = 30; const COST: i32 = 31;
 /// Layout, in units of 1/96 inch.
-const STRIP: i32 = 190; const WIDE: i32 = 560; const TALL: i32 = 576;
+const STRIP: i32 = 190; const WIDE: i32 = 560; const TALL: i32 = 622;
 
 pub struct Panel { pub hwnd: HWND, dpi: i32, fonts: [HFONT; 2], look: (f32, f32), born: Instant, focus: HWND, pix: Pixmap, dc: HDC, bmp: HBITMAP, bits: *mut u8, pose: [f32; N], drawn: Option<Look>, on_card: bool, list: owl::shapes::Shapes }
 impl Drop for Panel { fn drop(&mut self) { unsafe { for f in self.fonts { DeleteObject(f); } DeleteDC(self.dc); if !self.bmp.is_null() { DeleteObject(self.bmp); } } } }
@@ -143,6 +143,7 @@ impl App {
         put(button.as_ptr(), words.card, check, (x, y, w, 20), CARD, false);
         put(label.as_ptr(), "", 0x80 /* a card may have an & in its name */, (x + 17, y + 21, w - 17, 34), COST, false); y += 64;
         for (i, name) in [(YARN, words.yarn), (HIDE, words.hide_arrow), (AUTO, words.autostart)] { put(button.as_ptr(), name, check, (x, y, w, 20), i, false); y += 26; }
+        put(button.as_ptr(), words.check, check, (x, y, w, 20), CHECK, false); put(label.as_ptr(), words.check_note, 0, (x + 17, y + 21, w - 17, 18), NOTE, false); y += 46;
         y += 14;
         put(label.as_ptr(), words.keys, 0, (x, y, w, 20), -1, true); y += 26;
         for (i, name) in words.key_names.iter().enumerate() {
@@ -172,7 +173,7 @@ impl App {
         let Some(p) = &self.panel else { return };
         SendMessageW(p.kid(COLOUR), CB_SETCURSEL, self.set.theme, 0); SendMessageW(p.kid(LANGUAGE), CB_SETCURSEL, self.set.lang, 0);
         SendMessageW(p.kid(SIZE_BAR), TBM_SETPOS, 1, (self.set.scale * 20.0).round() as LPARAM); self.show_scale();
-        for (i, on) in [(FAST, self.set.fast), (SMOOTH, self.set.smooth), (CARD, self.set.card), (YARN, self.set.yarn), (HIDE, self.set.hide_arrow), (AUTO, autostart())] { SendMessageW(p.kid(i), BM_SETCHECK, on as usize, 0); }
+        for (i, on) in [(FAST, self.set.fast), (SMOOTH, self.set.smooth), (CARD, self.set.card), (YARN, self.set.yarn), (HIDE, self.set.hide_arrow), (AUTO, autostart()), (CHECK, self.set.check_updates)] { SendMessageW(p.kid(i), BM_SETCHECK, on as usize, 0); }
         for (i, k) in self.set.keys.iter().enumerate() { SendMessageW(p.kid(KEY + i as i32), HKM_SETHOTKEY, *k as usize, 0); }
     }
     unsafe fn show_scale(&self) { if let Some(p) = &self.panel { SetWindowTextW(p.kid(SIZE_BAR + 100), wide(&format!("{:.0}%", self.set.scale * 100.0)).as_ptr()); } }
@@ -194,7 +195,7 @@ impl App {
             (COLOUR, CBN_SELCHANGE) => self.chosen(id::THEME + picked()),
             (LANGUAGE, CBN_SELCHANGE) => { self.chosen(id::LANG + picked()); PostMessageW(hwnd, REBUILD, 0, 0); }
             (FAST, BN_CLICKED) => self.chosen(id::FAST), (SMOOTH, BN_CLICKED) => self.chosen(id::SMOOTH), (CARD, BN_CLICKED) => self.chosen(id::CARD), (YARN, BN_CLICKED) => self.chosen(id::YARN),
-            (HIDE, BN_CLICKED) => self.chosen(id::HIDE_ARROW), (AUTO, BN_CLICKED) => self.chosen(id::AUTOSTART),
+            (HIDE, BN_CLICKED) => self.chosen(id::HIDE_ARROW), (AUTO, BN_CLICKED) => self.chosen(id::AUTOSTART), (CHECK, BN_CLICKED) => self.chosen(id::CHECK),
             (k, EN_CHANGE) if (KEY..KEY + self.set.keys.len() as i32).contains(&k) => {
                 let v = SendMessageW(kid, HKM_GETHOTKEY, 0, 0) as u16;
                 // Letting go of the keys counts as a change too; and Ctrl or Alt alone is only the beginning of one.
