@@ -42,7 +42,7 @@ impl Owl {
     pub(crate) fn found(&self) -> bool { self.act() == Some(Act::Found) }
     pub(crate) fn celebrating(&self) -> bool { self.party.is_some_and(|p| p.0 != Act::Found) }
     /// How much room the picture needs around the feet.
-    pub fn reach(&self) -> (f32, f32, f32) { if self.celebrating() || self.bits.iter().any(|b| matches!(b.kind, Bit::Rocket | Bit::Spark(_) | Bit::Confetti(_))) { WIDE_REACH } else { REACH } }
+    pub fn reach(&self) -> (f32, f32, f32) { if self.celebrating() || self.bits.iter().any(|b| b.life < RESTING && matches!(b.kind, Bit::Rocket | Bit::Spark(_) | Bit::Confetti(_))) { WIDE_REACH } else { REACH } }
     /// How much taller than usual the owl is.
     pub(crate) fn wears_or_holds(&self) -> f32 { if self.rig.x[BOARD].abs() > 0.3 { 30.0 } else if self.hat != Hat::None { 14.0 } else { 0.0 } }
 
