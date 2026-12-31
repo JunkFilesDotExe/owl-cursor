@@ -119,7 +119,7 @@ pub(super) fn bit(cv: &mut Pen, b: &Particle, outline: u32) -> bool {
             let k = ((b.life - b.age) * 4.0).clamp(0.0, 1.0) * smooth(b.age * 9.0 + 0.2); if k < 0.05 { return true; } let (s, c) = b.rot.sin_cos(); let (w, h) = (3.2 * k, 2.1 * k * (0.35 + 0.65 * (b.rot * 1.7).cos().abs()));
             cv.fill(&[(-w, -h), (w, -h), (w, h), (-w, h)].map(|(x, y)| (b.x + x * c - y * s, b.y + x * s + y * c)), rgb);
         }
-        Bit::Flake => { let g = smooth(b.age * 3.0) * smooth((b.life - b.age) * 5.0); if g > 0.05 { cv.dot((b.x, b.y), (b.rot + 0.9) * g, SHADE); cv.dot((b.x, b.y), b.rot * g, SNOW_WHITE); } }
+        Bit::Flake | Bit::Clump => { let g = smooth(b.age * 3.0) * smooth((b.life - b.age) * 5.0); if g > 0.05 { cv.dot((b.x, b.y), (b.rot + 0.9) * g, SHADE); cv.dot((b.x, b.y), b.rot * g, SNOW_WHITE); } }
         _ => return false,
     }
     true

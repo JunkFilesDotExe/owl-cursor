@@ -67,6 +67,29 @@ impl Owl {
         }
     }
 
+    /// Snow falls and settles while the owl keeps still. Every move costs some of it.
+    pub(crate) fn let_it_snow(&mut self, dt: f32, i: &Input) {
+        let quiet = self.snows && self.party.is_none() && !i.menu && self.still > 2.5 && self.gait == Gait::Stand;
+        if quiet {
+            self.snow = (self.snow + dt / 45.0).min(1.0); self.flake -= dt;
+            if self.flake <= 0.0 {
+                let (r, q, s) = (self.rnd(), self.rnd(), self.rnd()); self.flake = if self.asleep() { 1.1 } else { 0.55 } * (0.6 + 0.8 * r);
+                // Down to the head, or past it to the ground.
+                let x = (q - 0.5) * 150.0; let end = if x.abs() < 24.0 { 86.0 - x.abs() * 0.4 } else { -4.0 + 8.0 * r }; let fall = 19.0 + 9.0 * s;
+                self.bits.push(Particle { kind: Bit::Flake, x, y: 140.0, vx: 0.0, vy: -fall, rot: 1.3 + 0.9 * s, age: 0.0, life: (140.0 - end) / fall });
+            }
+        } else {
+            self.flake = 0.4;
+            let loses = match self.gait { Gait::Fly => 1.3, Gait::Walk => 0.35, Gait::Stand => if self.snows { 0.0 } else { 0.5 } }; let was = self.snow; self.snow = (self.snow - loses * dt).max(0.0);
+            // Now and then a bit of what falls off can be seen.
+            if self.gait == Gait::Fly && (was * 9.0).floor() > (self.snow * 9.0).floor() { self.clumps(3, 40.0); }
+        }
+        if matches!(self.trick, Some((Trick::Ruffle | Trick::Flap | Trick::Pounce, t)) if t > 0.12) || self.turns != 0.0 || self.party.is_some() { self.shake_off(); }
+    }
+    fn clumps(&mut self, n: usize, speed: f32) { for i in 0..n { let (r, q, s) = (self.rnd() - 0.5, self.rnd(), self.rnd()); let a = (i as f32 + q) / n as f32 * TAU; self.bits.push(Particle { kind: Bit::Clump, x: r * 40.0, y: 74.0 + 14.0 * q, vx: a.sin() * speed, vy: a.cos() * speed * 0.6 + speed * 0.5, rot: 1.6 + 1.8 * s, age: 0.0, life: 0.55 + 0.4 * q }); } }
+    /// All of it, at once.
+    pub(crate) fn shake_off(&mut self) { if self.snow > 0.04 { let n = 6 + (self.snow * 20.0) as usize; self.clumps(n, 120.0); } self.snow = 0.0; }
+
     /// What happens next. `woken`: the pointer moved, or something else that would wake a sleeper.
     pub(crate) fn party_goes_on(&mut self, dt: f32, i: &Input, woken: bool, u: f32) {
         let Some((act, t0)) = self.party else { return }; let t = t0 + dt; let mut next = Some((act, t)); let at = |s: f32| t0 < s && t >= s;

@@ -265,7 +265,7 @@ const RIM: f32 = 1.25;
 
 /// Things that float around the owl. Position is in owl units, y up, from the feet.
 #[derive(Clone, Copy)]
-pub enum Bit { Zed, Feather, Heart, Pellet, Rocket, Spark(u32), Confetti(u32), Flake }
+pub enum Bit { Zed, Feather, Heart, Pellet, Rocket, Spark(u32), Confetti(u32), Flake, Clump }
 #[derive(Clone, Copy)]
 pub struct Particle { pub kind: Bit, pub x: f32, pub y: f32, pub vx: f32, pub vy: f32, pub rot: f32, pub age: f32, pub life: f32 }
 impl Particle {
@@ -670,7 +670,7 @@ fn draw(room: &mut Room, cv: &mut Pen, x: &[f32; N], theme: Theme, bits: &[Parti
         let (s, c) = b.rot.sin_cos();
         let tr = |q: P2, k: f32| (b.x + (q.0 * c - q.1 * s) * k, b.y + (q.0 * s + q.1 * c) * k);
         match b.kind {
-            Bit::Rocket | Bit::Spark(_) | Bit::Confetti(_) | Bit::Flake => {}
+            Bit::Rocket | Bit::Spark(_) | Bit::Confetti(_) | Bit::Flake | Bit::Clump => {}
             Bit::Zed => {
                 let k = (0.7 + 0.6 * b.age / b.life) * g;
                 let z: Vec<P2> = [(-5., 5.), (5., 5.), (-5., -5.), (5., -5.)].iter().map(|q| tr(*q, k)).collect();
