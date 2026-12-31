@@ -21,6 +21,9 @@ fn cases() -> Vec<Case> {
     for (i, t) in [Theme::Midnight, Theme::Tawny, Theme::Snowy].into_iter().enumerate() { for a in 0..8 { v.push(("turning", 1.5, pose(a as f32 * 45.0 - 180.0 + i as f32 * 15.0, &[]), t, vec![])); } }
     for k in [0.55, 0.74, 1.5, 3.0] { v.push(("standing", k, pose(20., &[]), Theme::Tawny, vec![])); v.push(("flying", k, pose(60., &wings), Theme::Snowy, vec![])); }
     v.push(("foot up", 1.5, pose(0., &[(RFY, 10.), (RFZ, 14.)]), Theme::Tawny, vec![])); v.push(("yawning", 1.5, pose(15., &[(BEAK, 1.0), (LID, 0.6)]), Theme::Midnight, vec![]));
+    // The envelope is drawn facing us, from the sides, from behind, small and while it is still growing.
+    for a in 0..12 { v.push(("with a letter", 1.5, pose(a as f32 * 30.0 - 180.0, &[(MAIL, 1.0)]), Theme::Midnight, vec![])); }
+    for k in [0.55, 0.74, 3.0] { v.push(("with a letter", k, pose(-25., &[(MAIL, 1.0), (HPITCH, 0.3)]), Theme::Tawny, vec![])); } v.push(("with a letter", 1.5, pose(25., &[(MAIL, 0.4)]), Theme::Snowy, vec![]));
     v.push(("dizzy", 1.5, pose(10., &[(DIZZY, 1.0)]), Theme::Tawny, vec![])); v.push(("tumbling", 1.5, pose(35., &[(TUMBLE, 4.0)]), Theme::Snowy, vec![]));
     v.push(("everything about", 1.5, pose(-20., &[]), Theme::Midnight, vec![bit(Bit::Zed, 40., 80.), bit(Bit::Heart, -40., 90.), bit(Bit::Feather, 50., 30.), bit(Bit::Pellet, -50., 10.)]));
     v
