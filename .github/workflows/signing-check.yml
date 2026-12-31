@@ -1,0 +1,19 @@
+# Proves that the signing secrets and the public key belong together. It signs a text file and throws it away.
+name: Signing check
+on: { push: { branches: ["exp/signing-check"] } }
+permissions: { contents: read }
+jobs:
+  check:
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - run: cargo test --release --locked --test update -- --nocapture
+      - name: Sign something that is no program
+        shell: pwsh
+        env: { MINISIGN_SECRET_KEY: "${{ secrets.MINISIGN_SECRET_KEY }}", MINISIGN_PASSWORD: "${{ secrets.MINISIGN_PASSWORD }}" }
+        run: |
+          New-Item -ItemType Directory target/check | Out-Null; "this is not an owl" | Set-Content target/check/nothing.txt
+          cargo run --release --locked --example sign -- 1.6.0 target/check/nothing.txt
+          if ($LASTEXITCODE) { exit 1 }
+          Get-ChildItem target/check | ForEach-Object { "SIZE $($_.Name) $($_.Length)" }
