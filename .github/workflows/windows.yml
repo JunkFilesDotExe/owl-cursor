@@ -26,6 +26,19 @@ jobs:
           path: |
             target/release/owl-cursor.exe
             target/shots
+  # To be tried out before it becomes a version.
+  try:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/cache@v4
+        with: { path: "~/.cargo/registry\ntarget", key: "program-${{ hashFiles('Cargo.lock', '.github/workflows/windows.yml') }}" }
+      - run: rustup target add wasm32-unknown-unknown
+      - run: cargo build --release --locked
+      - run: (Get-Item target/release/owl-cursor.exe).Length; (Get-FileHash target/release/owl-cursor.exe).Hash
+      - uses: actions/upload-artifact@v4
+        with: { name: owl-cursor-try, path: target/release/owl-cursor.exe }
   # The rest needs no finished program. The updater's and the holidays' tests build one with a key or a clock of their
   # own, which must never be mistaken for the real one: it stays in the job that made it.
   parts:
