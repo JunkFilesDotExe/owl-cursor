@@ -289,3 +289,15 @@ fn old_and_new() {
     } }
     let _ = std::fs::remove_dir_all(&appdata);
 }
+
+/// What it costs to sleep and to rest at the full rate.
+#[test]
+fn asleep() {
+    let _desk = DESK.lock().unwrap_or_else(|e| e.into_inner()); unsafe { SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2); }
+    let appdata = std::env::temp_dir().join(format!("owl-sleep-{}", std::process::id())); let card = std::env::var("OWL_AB").unwrap();
+    for smooth in ["no", "yes"] {
+        go(500, 500); let mut owl = start_with(&appdata, &format!("greeted=yes\nhigh_performance=yes\nfull_rate_at_rest={smooth}\nsize={}\ngraphics_card={}\n", if card == "" { "150%" } else { "40%" }, if card == "" { "no" } else { "yes" }), &card);
+        nap(42000); let p = cycles(&owl); nap(12000); println!("AB asleep card {card:?}, full rate at rest {smooth}: {:.2}% of a core, all threads", share(p, cycles(&owl))); quit(&mut owl);
+    }
+    let _ = std::fs::remove_dir_all(&appdata);
+}

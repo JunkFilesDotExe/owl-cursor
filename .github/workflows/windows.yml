@@ -13,5 +13,5 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - run: curl.exe -sSfL -o old.exe https://github.com/JunkFilesDotExe/owl-cursor/releases/download/v1.4.0/owl-cursor.exe
-      - run: cargo test --release --locked --test windows old_and_new -- --nocapture
+      - run: cargo test --release --locked --test windows -- --nocapture asleep
         env: { RUSTFLAGS: "-C target-feature=+crt-static", OWL_OLD: "${{ github.workspace }}\\old.exe", OWL_AB: "${{ matrix.card }}" }
