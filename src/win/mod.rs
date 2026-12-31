@@ -130,8 +130,12 @@ pub fn main() {
             let idle = if a.away || a.paused { 250 } else if a.owl.asleep() { 60 } else if a.owl.calm() && a.yarn_still() && !a.set.fast { 33 } else { 0 };
             let moving = idle == 0;
             if moving != ANIMATING.swap(moving, Relaxed) && moving { pacer.thread().unpark(); }
+            // A gaming mouse sends a thousand messages a second or more. Waking up for each costs more than drawing the
+            // owl, so they wait for the next frame. Only an owl that is resting with its eyes open wakes for them.
+            let news = if moving || a.away || a.paused { QS_ALLINPUT & !QS_RAWINPUT } else { QS_ALLINPUT };
             // If the screen stops refreshing (locked, asleep), the time limit keeps things going.
-            let woke = if moving { MsgWaitForMultipleObjectsEx(1, &next_frame, 40, QS_ALLINPUT, MWMO_INPUTAVAILABLE) } else { MsgWaitForMultipleObjectsEx(0, null(), idle, QS_ALLINPUT, MWMO_INPUTAVAILABLE) };
+            let woke = if moving { MsgWaitForMultipleObjectsEx(1, &next_frame, 40, news, MWMO_INPUTAVAILABLE) } else { MsgWaitForMultipleObjectsEx(0, null(), idle, news, MWMO_INPUTAVAILABLE) };
+            a.raw_all();
             let mut n = 0;
             while n < 500 && PeekMessageW(&mut msg, null_mut(), 0, 0, PM_REMOVE) != 0 {
                 if msg.message == WM_QUIT { break 'run; }
@@ -182,7 +186,20 @@ impl App {
         let mut r: RAWINPUT = std::mem::zeroed();
         let mut n = size_of::<RAWINPUT>() as u32;
         let got = GetRawInputData(h, RID_INPUT, (&raw mut r).cast(), &mut n, size_of::<RAWINPUTHEADER>() as u32);
-        if got == u32::MAX || got == 0 || r.header.dwType != RIM_TYPEMOUSE { return; }
+        if got != u32::MAX && got != 0 { self.hear(&r); }
+    }
+    /// All the mouse messages that are waiting, in one go.
+    unsafe fn raw_all(&mut self) {
+        let mut room = [0u64; 1024];
+        loop {
+            let mut n = size_of_val(&room) as u32; let got = GetRawInputBuffer(room.as_mut_ptr().cast(), &mut n, size_of::<RAWINPUTHEADER>() as u32);
+            if got == u32::MAX || got == 0 { return; }
+            let mut p = room.as_ptr().cast::<RAWINPUT>();
+            for _ in 0..got { self.hear(&*p); p = p.byte_add(((*p).header.dwSize as usize + 7) & !7); }
+        }
+    }
+    unsafe fn hear(&mut self, r: &RAWINPUT) {
+        if r.header.dwType != RIM_TYPEMOUSE { return; }
         self.heard.mouse = true;
         let b = r.data.mouse.Anonymous.Anonymous;
         let f = b.usButtonFlags as u32;
