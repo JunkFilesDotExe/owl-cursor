@@ -6,15 +6,15 @@ It follows the pointer, reacts to clicks, scales and sleeps. Left out is everyth
 
 ## Compared with the released versions
 
-On one GitHub machine with Windows, 60 frames a second and no real graphics card. The owl is at 40%, drawn at every refresh, with the graphics card option on.
+On GitHub's Windows machines, with about 60 frames a second and no real graphics card. Two runs, each with all three programs on the same machine. The owl is at 40%, drawn at every refresh, with the graphics card option on.
 
 | | 1.4 | 1.5 | wgpu and Tauri |
 |---|---|---|---|
-| Program's own work, mouse still | 1.9% of a core | 1.0% | 3.3% |
-| Program's own work, fast mouse | 5.1% | 2.0% | 3.9% |
+| Program's own work, mouse still | 1.9% and 2.7% of a core | 1.0% and 1.3% | 3.3% and 5.2% |
+| Program's own work, fast mouse | 5.1% and 7.6% | 2.0% and 2.8% | 3.9% and 7.6% |
 | Memory | 8 MB | 8 MB | 90 MB |
-| Memory with the settings open | 10 MB | 10 MB | 180 MB, in 7 processes |
-| Time until the owl shows | 60 to 70 ms | 80 to 90 ms | 250 to 360 ms |
+| Memory with the settings open | 10 MB | 10 MB | 160 to 180 MB, in 6 or 7 processes |
+| Time until the owl shows | 60 to 80 ms | 70 to 110 ms | 250 to 410 ms |
 | Program file | 0.8 MB | 0.8 MB | 12.5 MB |
 | Libraries built in | 25 | 25 | 248 |
 | See-through, and clicks fall through | yes | yes | yes |
