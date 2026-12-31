@@ -267,3 +267,13 @@ fn graphics_card_and_back() {
     println!("the card failed and the processor took over: {both}; looks with no owl at all: {gap}; the card came back: {back}");
     assert!(both && back && gap < 30); assert!(owl.try_wait().unwrap().is_none()); shoot(&shots, "8-card-again"); quit(&mut owl); let _ = std::fs::remove_dir_all(&appdata);
 }
+
+/// The tray menu has a message loop of its own. The owl must not slow down for it.
+#[test]
+fn as_quick_over_its_own_menu() {
+    let _desk = DESK.lock().unwrap_or_else(|e| e.into_inner()); unsafe { SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2); }
+    let appdata = std::env::temp_dir().join(format!("owl menu {}", std::process::id())); go(500, 300); let mut owl = start(&appdata, "greeted=yes\nlanguage=en\nhigh_performance=yes\n"); nap(1200); let host = find("OwlCursorHost"); let layer = find("OwlCursorLayer");
+    let moves = || { let t = std::time::Instant::now(); let (mut last, mut n) = ((0, 0), 0); while t.elapsed().as_secs() < 3 { let s = t.elapsed().as_secs_f32(); go(500 + (s * 260.0) as i32 % 300, 300 + ((s * 2.0).sin() * 60.0) as i32); let mut r: RECT = unsafe { std::mem::zeroed() }; unsafe { GetWindowRect(layer, &mut r); } if (r.left, r.top) != last { last = (r.left, r.top); n += 1; } std::thread::sleep(Duration::from_micros(700)); } n / 3 };
+    let free = moves(); go(500, 300); unsafe { PostMessageW(host, WM_APP + 1, 0, WM_RBUTTONUP as isize); } wait_for("the tray menu", 3000, || !find("#32768").is_null()); let menu = moves(); assert!(!find("#32768").is_null()); unsafe { PostMessageW(host, WM_CANCELMODE, 0, 0); } nap(300); let after = moves();
+    println!("moves a second: {free} freely, {menu} with its own menu open, {after} afterwards"); quit(&mut owl); let _ = std::fs::remove_dir_all(&appdata); assert!(menu * 10 > free * 7 && after * 10 > free * 7, "slower over its own menu");
+}

@@ -41,8 +41,8 @@ unsafe extern "system" fn proc(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LRESULT
         WM_PAINT => { let theme = THEMES[a.set.theme].1; a.panel.as_mut().unwrap().paint(theme); }
         WM_CTLCOLORSTATIC => { SetTextColor(w as HDC, if GetDlgCtrlID(l as HWND) == NOTE || GetDlgCtrlID(l as HWND) == COST { 0x6b5f56 } else { 0x2a211c }); SetBkMode(w as HDC, TRANSPARENT as i32); return GetStockObject(WHITE_BRUSH) as LRESULT; }
         // Dragging the window takes over the message loop; keep the owl alive meanwhile.
-        WM_ENTERSIZEMOVE | WM_ENTERMENULOOP => { SetTimer(a.host, 1, 15, None); }
-        WM_EXITSIZEMOVE | WM_EXITMENULOOP => { KillTimer(a.host, 1); }
+        WM_ENTERSIZEMOVE | WM_ENTERMENULOOP => super::lend_loop(a.host, true),
+        WM_EXITSIZEMOVE | WM_EXITMENULOOP => super::lend_loop(a.host, false),
         WM_ACTIVATE => { let p = a.panel.as_mut().unwrap(); if w & 0xFFFF == 0 { p.focus = GetFocus(); } else if !p.focus.is_null() { SetFocus(p.focus); } }
         WM_DPICHANGED => {
             let r = &*(l as *const RECT); a.panel.as_mut().unwrap().dpi = (w & 0xFFFF) as i32;
