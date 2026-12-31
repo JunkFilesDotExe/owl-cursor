@@ -8,7 +8,7 @@ pub const SIZES: [(&str, f32); 4] = [("Small", 0.55), ("Medium", 0.74), ("Large"
 pub const THEMES: [(&str, Theme); 3] = [("Midnight", Theme::Midnight), ("Tawny", Theme::Tawny), ("Snowy", Theme::Snowy)];
 
 /// `keys` holds the shortcuts for pausing and for a trick, as the Windows shortcut box gives them: the key, plus Ctrl, Alt and Shift in the upper half.
-pub struct Settings { pub theme: usize, pub scale: f32, pub hide_arrow: bool, pub yarn: bool, pub greeted: bool, pub lang: usize, pub fast: bool, pub smooth: bool, pub card: bool, pub keys: [u16; 2],
+pub struct Settings { pub theme: usize, pub scale: f32, pub hide_arrow: bool, pub yarn: bool, /** Beside the arrow, see-through and calm. */ pub quiet: bool, pub greeted: bool, pub lang: usize, pub fast: bool, pub smooth: bool, pub card: bool, pub keys: [u16; 2],
     /// When the updater last had an answer (seconds since 1970), what it found, and which version's sign has stood.
     pub check_updates: bool, pub update_checked: u64, pub update_found: Option<Version>, pub update_shown: Option<Version>, pub update_letter: u64,
     /** Has the choice between installing and just running been made, and has the sign "I live here!" stood? */ pub settled: bool, pub shown_home: bool,
@@ -18,7 +18,7 @@ const KEYS: [&str; 2] = ["pause_shortcut", "trick_shortcut"];
 fn path() -> Option<PathBuf> { Some(PathBuf::from(std::env::var_os("APPDATA")?).join("OwlCursor").join("settings.txt")) }
 impl Settings {
     pub fn load() -> Settings {
-        let mut s = Settings { theme: 0, scale: SIZES[1].1, hide_arrow: false, yarn: false, greeted: false, lang: 0, fast: false, smooth: false, card: false, keys: [0; 2], check_updates: true, update_checked: 0, update_found: None, update_shown: None, update_letter: 0, holidays: true, settled: false, shown_home: false, plain: false, celebrated: 0 };
+        let mut s = Settings { theme: 0, scale: SIZES[1].1, hide_arrow: false, yarn: false, quiet: false, greeted: false, lang: 0, fast: false, smooth: false, card: false, keys: [0; 2], check_updates: true, update_checked: 0, update_found: None, update_shown: None, update_letter: 0, holidays: true, settled: false, shown_home: false, plain: false, celebrated: 0 };
         let text = path().and_then(|p| std::fs::read_to_string(p).ok()).unwrap_or_default();
         for (k, v) in text.lines().filter_map(|l| l.split_once('=')) {
             let (k, v) = (k.trim(), v.trim());
@@ -31,7 +31,7 @@ impl Settings {
                 "settled" => s.settled = v == "yes", "shown_home" => s.shown_home = v == "yes", "plain_settings" => s.plain = v == "yes", "holidays" => s.holidays = v != "no", "celebrated" => s.celebrated = if PRETEND { 0 } else { v.parse().unwrap_or(0) },
                 k if KEYS.contains(&k) => s.keys[(k == KEYS[1]) as usize] = v.parse().unwrap_or(0),
                 "language" => s.lang = CHOICES.iter().position(|c| c.0 == v).unwrap_or(0),
-                "hide_arrow" => s.hide_arrow = v == "yes", "yarn" => s.yarn = v == "yes", "greeted" => s.greeted = v == "yes",
+                "hide_arrow" => s.hide_arrow = v == "yes", "yarn" => s.yarn = v == "yes", "out_of_the_way" => s.quiet = v == "yes", "greeted" => s.greeted = v == "yes",
                 _ => {}
             }
         }
@@ -43,8 +43,8 @@ impl Settings {
         let yn = |b| if b { "yes" } else { "no" };
         let size = SIZES.iter().find(|t| (t.1 - self.scale).abs() < 0.004).map_or(format!("{:.0}%", self.scale * 100.0), |t| t.0.into());
         let real = !cfg!(feature = "pretend-update"); let ver = |v: Option<Version>| v.map_or(String::new(), |v| v.to_string());
-        format!("colour={}\r\nsize={}\r\nhide_arrow={}\r\nyarn={}\r\ngreeted={}\r\nlanguage={}\r\nhigh_performance={}\r\nfull_rate_at_rest={}\r\ngraphics_card={}\r\n{}={}\r\n{}={}\r\ncheck_for_updates={}\r\nupdate_checked={}\r\nupdate_found={}\r\nupdate_shown={}\r\nupdate_letter={}\r\nholidays={}\r\ncelebrated={}\r\nsettled={}\r\nshown_home={}\r\n{}",
-            THEMES[self.theme].0, size, yn(self.hide_arrow), yn(self.yarn), yn(self.greeted), CHOICES[self.lang].0, yn(self.fast), yn(self.smooth), yn(self.card), KEYS[0], self.keys[0], KEYS[1], self.keys[1], yn(self.check_updates), self.update_checked, ver(self.update_found.filter(|_| real)), ver(self.update_shown.filter(|_| real)), if real { self.update_letter } else { 0 }, yn(self.holidays), if PRETEND { 0 } else { self.celebrated }, yn(self.settled), yn(self.shown_home), if self.plain { "plain_settings=yes\r\n" } else { "" })
+        format!("colour={}\r\nsize={}\r\nhide_arrow={}\r\nyarn={}\r\nout_of_the_way={}\r\ngreeted={}\r\nlanguage={}\r\nhigh_performance={}\r\nfull_rate_at_rest={}\r\ngraphics_card={}\r\n{}={}\r\n{}={}\r\ncheck_for_updates={}\r\nupdate_checked={}\r\nupdate_found={}\r\nupdate_shown={}\r\nupdate_letter={}\r\nholidays={}\r\ncelebrated={}\r\nsettled={}\r\nshown_home={}\r\n{}",
+            THEMES[self.theme].0, size, yn(self.hide_arrow), yn(self.yarn), yn(self.quiet), yn(self.greeted), CHOICES[self.lang].0, yn(self.fast), yn(self.smooth), yn(self.card), KEYS[0], self.keys[0], KEYS[1], self.keys[1], yn(self.check_updates), self.update_checked, ver(self.update_found.filter(|_| real)), ver(self.update_shown.filter(|_| real)), if real { self.update_letter } else { 0 }, yn(self.holidays), if PRETEND { 0 } else { self.celebrated }, yn(self.settled), yn(self.shown_home), if self.plain { "plain_settings=yes\r\n" } else { "" })
     }
 }
 pub fn write(text: &str) {

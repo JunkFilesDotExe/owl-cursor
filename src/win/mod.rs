@@ -40,7 +40,7 @@ const ROOMY: f32 = 1.0e6;
 const SCENES: [(&str, &str); 4] = [("Play midnight", "2026-12-31 23:59:48"), ("Play coming back later", "2027-01-01 11:00:00"), ("Winter hat (December 15 to 30)", "2026-12-20 12:00:00"), ("After the holidays", "2027-01-20 12:00:00")];
 
 mod id {
-    pub const PAUSE: usize = 1; pub const YARN: usize = 2; pub const HIDE_ARROW: usize = 3; pub const AUTOSTART: usize = 4; pub const QUIT: usize = 5; pub const FAST: usize = 6; pub const SETTINGS: usize = 7; pub const CARD: usize = 8; pub const SMOOTH: usize = 9; pub const CHECK: usize = 10; pub const UPDATE: usize = 11; pub const HOLIDAYS: usize = 12; pub const CHECK_NOW: usize = 13; pub const INSTALL: usize = 14; #[cfg(feature = "try-out")] pub const AGAIN: usize = 15; #[cfg(feature = "pretend-holidays")] pub const SCENE: usize = 500;
+    pub const PAUSE: usize = 1; pub const YARN: usize = 2; pub const HIDE_ARROW: usize = 3; pub const AUTOSTART: usize = 4; pub const QUIT: usize = 5; pub const FAST: usize = 6; pub const SETTINGS: usize = 7; pub const CARD: usize = 8; pub const SMOOTH: usize = 9; pub const CHECK: usize = 10; pub const UPDATE: usize = 11; pub const HOLIDAYS: usize = 12; pub const CHECK_NOW: usize = 13; pub const INSTALL: usize = 14; pub const QUIET: usize = 15; #[cfg(feature = "try-out")] pub const AGAIN: usize = 15; #[cfg(feature = "pretend-holidays")] pub const SCENE: usize = 500;
     pub const THEME: usize = 100; pub const SIZE: usize = 200; pub const TRICK: usize = 300; pub const LANG: usize = 400;
 }
 
@@ -289,6 +289,7 @@ impl App {
         let room_right = if open(rc.right + 8, pt.y) { ROOMY } else { (rc.right - pt.x) as f32 };
 
         let room_left = if open(rc.left - 8, pt.y) { ROOMY } else { (pt.x - rc.left) as f32 };
+        let room_bottom = if open(pt.x, rc.bottom + 8) { ROOMY } else { (rc.bottom - pt.y) as f32 };
 
         // --- what is under the pointer; and keep our place on top ---
         if now >= self.next_look {
@@ -321,7 +322,7 @@ impl App {
         let kind = self.cursors.iter().find(|c| c.0 == ci.hCursor).map_or(CursorKind::Other, |c| c.1);
         let input = Input {
             x: px, y: py, unit: k, left: self.held[0], right: self.held[1], middle: self.held[2], clicks: heard.clicks, wheel: heard.wheel,
-            cursor: kind, menu: self.menu, glued: hidden, room_top, room_right, room_left,
+            cursor: kind, menu: self.menu, glued: hidden, room_top, room_right, room_left, room_bottom, quiet: self.set.quiet && !self.set.hide_arrow && !hidden,
             keys, caret: scout::caret(), hour: scout::MINUTES.load(Relaxed) as f32 / 60.0, second: (self.holiday.now().second % 60.0) as f32,
         };
         if self.news.as_ref().is_some_and(|n| matches!(n.stage, errand::Stage::Waiting(_))) && now - self.asked_where > Duration::from_secs(1) { self.asked_where = now; let _ = self.asks.send(Ask::Where); }
@@ -342,19 +343,19 @@ impl App {
         if !self.set.card && self.card.state != card::State::Off { self.card.stop(); }
         let on_card = self.set.card && self.card.ready(mon as isize, self.inst, (w, h));
         // A frame that would look just like the one on the screen is not worth drawing. Now and then draw it anyway.
-        let look = Look { pose: *self.owl.pose(), at: (self.owl.x, self.owl.y), k: ks, theme: THEMES[self.set.theme].1, marker: spot, bits: !self.owl.bits.is_empty() };
+        let look = Look { pose: *self.owl.pose(), at: (self.owl.x, self.owl.y), k: ks, theme: THEMES[self.set.theme].1, marker: spot, bits: !self.owl.bits.is_empty(), solid: (self.owl.solid() * 255.0).round() as u8 }; let solid = look.solid;
         if self.drawn.as_ref().is_some_and(|(card, when, d)| *card == on_card && now - *when < Duration::from_millis(250) && d.same(&look)) { return; }
         self.drawn = Some((on_card, now, look));
         if on_card {
             list_owl(&mut self.card.list, (w, h), (ox, oy, ks), self.owl.pose(), THEMES[self.set.theme].1, &self.owl.bits, spot);
-            if self.card.present(wx as i32, wy as i32, w, h, self.panel.is_some() || self.page.is_some()) { self.layer.hide(); return; }
+            if self.card.present(wx as i32, wy as i32, w, h, solid, self.panel.is_some() || self.page.is_some()) { self.layer.hide(); return; }
             self.drawn = None;
         }
         if !self.layer.begin(w, h) { return; }
         let mut cv = Canvas { px: &mut self.layer.pix, ox, oy, k: ks, alpha: 1.0 };
         draw_owl(&mut cv, self.owl.pose(), THEMES[self.set.theme].1, &self.owl.bits);
         if let Some((x, y, d)) = spot { cv.marker(x, y, d); }
-        if self.layer.present(wx as i32, wy as i32) { self.last_failed = None; }
+        if self.layer.present_faintly(wx as i32, wy as i32, solid) { self.last_failed = None; }
         else if self.last_failed.is_none_or(|t| now - t > Duration::from_secs(1)) {
             // Windows refused the picture. Start again with a fresh window rather than leave a broken one up.
             self.last_failed = Some(now); self.drawn = None;
@@ -481,7 +482,7 @@ impl App {
             0 => return,
             id::PAUSE => { self.paused = !self.paused; if !self.paused { self.away = true; } }
             id::YARN => { self.set.yarn = !self.set.yarn; self.apply_toys(); }
-            id::HIDE_ARROW => self.set.hide_arrow = !self.set.hide_arrow,
+            id::HIDE_ARROW => self.set.hide_arrow = !self.set.hide_arrow, id::QUIET => self.set.quiet = !self.set.quiet,
             id::AUTOSTART => settings::set_autostart(!settings::autostart()),
             id::FAST => self.set.fast = !self.set.fast, id::SMOOTH => self.set.smooth = !self.set.smooth,
             id::HOLIDAYS => self.set.holidays = !self.set.holidays,

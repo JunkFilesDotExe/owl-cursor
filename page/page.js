@@ -29,7 +29,7 @@ function build() {
   const lights = set.festive && set.holidays;
   const owl = h("div.page", {},
     h("div.card", {}, colours, h("div.size", {}, h("header", {}, h("b", {}, W.size), h("output")), size)),
-    h("div.card", {}, toggle("yarn", lights ? W.lights : W.yarn, lights ? W.lights_note : W.yarn_note), toggle("hide", W.hide, W.hide_note), toggle("holidays", W.holidays, W.holidays_note)));
+    h("div.card", {}, toggle("quiet", W.quiet, W.quiet_note), toggle("yarn", lights ? W.lights : W.yarn, lights ? W.lights_note : W.yarn_note), toggle("hide", W.hide, W.hide_note), toggle("holidays", W.holidays, W.holidays_note)));
   const computer = h("div.page", {},
     h("div.card", {}, toggle("auto", W.auto), h("div.row", {}, h("div", {}, h("b", {}, W.language)), h("div.pick", { role: "radiogroup", ariaLabel: W.language }, ...W.languages.map((l, i) => h("button", { role: "radio", textContent: l, onclick: () => send("language", i) }))))),
     h("div.card", {}, ...W.key_names.map((name, i) => h("div.row", {}, h("div", {}, h("b", {}, name)), keyBox(i, name))), h("div.row#keys-note", {}, h("div.note.bad", {}, W.keys_taken))),
@@ -46,7 +46,9 @@ $("nav").onkeydown = e => { const d = { ArrowRight: 1, ArrowLeft: -1 }[e.key]; i
 
 function fill() {
   const root = document.documentElement; root.dataset.colour = set.colour; root.classList.toggle("festive", set.festive && set.holidays);
-  for (const id of ["yarn", "hide", "holidays", "auto", "check", "fast", "smooth", "card"]) $("#" + id).checked = set[id];
+  for (const id of ["quiet", "yarn", "hide", "holidays", "auto", "check", "fast", "smooth", "card"]) $("#" + id).checked = set[id];
+  // An owl that is the pointer cannot stand beside it.
+  $("#quiet").disabled = set.hide; $("#quiet").parentNode.querySelector(".note").textContent = set.hide ? W.quiet_off : W.quiet_note;
   [...$("#colours").children].forEach((b, i) => b.ariaChecked = i === set.colour); [...$(".pick").children].forEach((b, i) => b.ariaChecked = i === set.choice);
   const s = $("#size"); if (document.activeElement !== s || !held) s.value = set.size; s.style.setProperty("--at", (s.value - 40) / 1.6 + "%"); $("output").textContent = (held ? s.value : set.size) + "%";
   document.querySelectorAll(".key").forEach((b, i) => { if (b.classList.contains("on")) return; b.replaceChildren(...keyNames(set.keys[i])); b.classList.toggle("empty", !set.keys[i]); b.nextSibling.hidden = !set.keys[i]; });

@@ -14,9 +14,9 @@ pub const CLASS: &str = "OwlCursorSettings";
 const REBUILD: u32 = WM_APP + 1;
 const TBM_GETPOS: u32 = WM_USER; // missing from windows-sys
 const COLOUR: i32 = 10; const SIZE_BAR: i32 = 11; const LANGUAGE: i32 = 12; const FAST: i32 = 13; const YARN: i32 = 14; const HIDE: i32 = 15; const AUTO: i32 = 16; const CARD: i32 = 17; const SMOOTH: i32 = 18; const CHECK: i32 = 19; const HOLIDAYS: i32 = 32; const CHECK_NOTE: i32 = 33; const CHECK_NOW: i32 = 34;
-const KEY: i32 = 20; const NOTE: i32 = 30; const COST: i32 = 31;
+const KEY: i32 = 20; const QUIET: i32 = 24; const NOTE: i32 = 30; const COST: i32 = 31;
 /// Layout, in units of 1/96 inch.
-const STRIP: i32 = 190; const WIDE: i32 = 560; const TALL: i32 = 668;
+const STRIP: i32 = 190; const WIDE: i32 = 560; const TALL: i32 = 712;
 
 pub struct Panel { pub hwnd: HWND, dpi: i32, fonts: [HFONT; 2], look: (f32, f32), born: Instant, focus: HWND, pix: Pixmap, dc: HDC, bmp: HBITMAP, bits: *mut u8, pose: [f32; N], drawn: Option<Look>, on_card: bool, list: owl::shapes::Shapes }
 impl Drop for Panel { fn drop(&mut self) { unsafe { for f in self.fonts { DeleteObject(f); } DeleteDC(self.dc); if !self.bmp.is_null() { DeleteObject(self.bmp); } } } }
@@ -146,6 +146,7 @@ impl App {
         put(label.as_ptr(), words.smooth_note, 0, (x + 17, y + 21, w - 17, 34), NOTE, false); y += 60;
         put(button.as_ptr(), words.card, check, (x, y, w, 20), CARD, false);
         put(label.as_ptr(), "", 0x80 /* a card may have an & in its name */, (x + 17, y + 21, w - 17, 34), COST, false); y += 64;
+        put(button.as_ptr(), words.quiet, check, (x, y, w, 20), QUIET, false); put(label.as_ptr(), words.quiet_note, 0, (x + 17, y + 21, w - 17, 18), NOTE, false); y += 44;
         for (i, name) in [(YARN, words.yarn), (HIDE, words.hide_arrow), (AUTO, words.autostart)] { put(button.as_ptr(), name, check, (x, y, w, 20), i, false); y += 26; }
         put(button.as_ptr(), words.holidays, check, (x, y, w, 20), HOLIDAYS, false); put(label.as_ptr(), words.holidays_note, 0, (x + 17, y + 21, w - 17, 18), NOTE, false); y += 46;
         put(button.as_ptr(), words.check, check, (x, y, w - 96, 20), CHECK, false); put(label.as_ptr(), words.check_note, 0, (x + 17, y + 21, w - 17, 18), CHECK_NOTE, false); put(button.as_ptr(), words.check_now, WS_TABSTOP | BS_PUSHBUTTON as u32, (x + w - 88, y - 4, 88, 24), CHECK_NOW, false); y += 46;
@@ -167,7 +168,7 @@ impl App {
     /// The owl beside the controls. When the card draws the other one, it draws this one too.
     unsafe fn show_preview(&mut self) {
         let theme = THEMES[self.set.theme].1; let Some(p) = &mut self.panel else { return }; p.move_owl(); p.pose[HAT] = self.owl.hat as u8 as f32;
-        let (w, h, ox, oy, k) = p.strip(); let look = Look { pose: p.pose, at: (ox, oy), k, theme, marker: None, bits: false };
+        let (w, h, ox, oy, k) = p.strip(); let look = Look { pose: p.pose, at: (ox, oy), k, theme, marker: None, bits: false, solid: 255 };
         if p.on_card == (self.card.state == State::On) && p.drawn.as_ref().is_some_and(|d| d.same(&look)) { return; }
         let was = p.on_card; list_owl(&mut p.list, (w as u32, h as u32), (ox, oy, k), &p.pose, theme, &[], None);
         p.on_card = self.card.preview(p.hwnd, w as u32, h as u32, &p.list); p.drawn = Some(look);
@@ -178,7 +179,8 @@ impl App {
         let Some(p) = &self.panel else { return };
         SendMessageW(p.kid(COLOUR), CB_SETCURSEL, self.set.theme, 0); SendMessageW(p.kid(LANGUAGE), CB_SETCURSEL, self.set.lang, 0);
         SendMessageW(p.kid(SIZE_BAR), TBM_SETPOS, 1, (self.set.scale * 20.0).round() as LPARAM); self.show_scale();
-        for (i, on) in [(FAST, self.set.fast), (SMOOTH, self.set.smooth), (CARD, self.set.card), (YARN, self.set.yarn), (HIDE, self.set.hide_arrow), (AUTO, autostart()), (CHECK, self.set.check_updates), (HOLIDAYS, self.set.holidays)] { SendMessageW(p.kid(i), BM_SETCHECK, on as usize, 0); }
+        for (i, on) in [(FAST, self.set.fast), (SMOOTH, self.set.smooth), (CARD, self.set.card), (YARN, self.set.yarn), (HIDE, self.set.hide_arrow), (AUTO, autostart()), (CHECK, self.set.check_updates), (HOLIDAYS, self.set.holidays), (QUIET, self.set.quiet)] { SendMessageW(p.kid(i), BM_SETCHECK, on as usize, 0); }
+        EnableWindow(p.kid(QUIET), !self.set.hide_arrow as i32); // the owl cannot stand beside itself
         for (i, k) in self.set.keys.iter().enumerate() { SendMessageW(p.kid(KEY + i as i32), HKM_SETHOTKEY, *k as usize, 0); }
     }
     /// What came of "Check now", in place of the note under it.
@@ -208,7 +210,7 @@ impl App {
             (COLOUR, CBN_SELCHANGE) => self.chosen(id::THEME + picked()),
             (LANGUAGE, CBN_SELCHANGE) => { self.chosen(id::LANG + picked()); PostMessageW(hwnd, REBUILD, 0, 0); }
             (FAST, BN_CLICKED) => self.chosen(id::FAST), (SMOOTH, BN_CLICKED) => self.chosen(id::SMOOTH), (CARD, BN_CLICKED) => self.chosen(id::CARD), (YARN, BN_CLICKED) => self.chosen(id::YARN),
-            (HIDE, BN_CLICKED) => self.chosen(id::HIDE_ARROW), (AUTO, BN_CLICKED) => self.chosen(id::AUTOSTART), (CHECK, BN_CLICKED) => self.chosen(id::CHECK), (CHECK_NOW, BN_CLICKED) => self.chosen(id::CHECK_NOW), (HOLIDAYS, BN_CLICKED) => self.chosen(id::HOLIDAYS),
+            (HIDE, BN_CLICKED) => self.chosen(id::HIDE_ARROW), (AUTO, BN_CLICKED) => self.chosen(id::AUTOSTART), (CHECK, BN_CLICKED) => self.chosen(id::CHECK), (CHECK_NOW, BN_CLICKED) => self.chosen(id::CHECK_NOW), (HOLIDAYS, BN_CLICKED) => self.chosen(id::HOLIDAYS), (QUIET, BN_CLICKED) => self.chosen(id::QUIET),
             (k, EN_CHANGE) if (KEY..KEY + self.set.keys.len() as i32).contains(&k) => {
                 let v = SendMessageW(kid, HKM_GETHOTKEY, 0, 0) as u16;
                 // Letting go of the keys counts as a change too; and Ctrl or Alt alone is only the beginning of one.
