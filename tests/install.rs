@@ -29,6 +29,8 @@ fn files(d: &Path) -> Vec<String> { let mut v = vec![]; for f in std::fs::read_d
 /// A press on the page, at a place on it.
 fn click(x: i32, y: i32) { unsafe { let mut p = POINT { x, y }; ClientToScreen(find("OwlCursorPage"), &mut p); let (w, h) = (GetSystemMetrics(SM_CXSCREEN), GetSystemMetrics(SM_CYSCREEN));
     for f in [MOUSEEVENTF_MOVE | MOUSEEVENTF_ABSOLUTE, MOUSEEVENTF_LEFTDOWN, MOUSEEVENTF_LEFTUP] { let i = INPUT { r#type: INPUT_MOUSE, Anonymous: INPUT_0 { mi: MOUSEINPUT { dx: (p.x * 65536 + 32768) / w, dy: (p.y * 65536 + 32768) / h, mouseData: 0, dwFlags: f, time: 0, dwExtraInfo: 0 } } }; SendInput(1, &i, size_of::<INPUT>() as i32); nap(120); } } }
+/// A click on whatever else is open. From then on Windows keeps that in front.
+fn work_elsewhere() { unsafe { let (w, h) = (GetSystemMetrics(SM_CXSCREEN), GetSystemMetrics(SM_CYSCREEN)); for f in [MOUSEEVENTF_MOVE | MOUSEEVENTF_ABSOLUTE, MOUSEEVENTF_LEFTDOWN, MOUSEEVENTF_LEFTUP] { let i = INPUT { r#type: INPUT_MOUSE, Anonymous: INPUT_0 { mi: MOUSEINPUT { dx: 65535 * 7 / 10, dy: 65535 / 2, mouseData: 0, dwFlags: f, time: 0, dwExtraInfo: 0 } } }; SendInput(1, &i, size_of::<INPUT>() as i32); nap(60); } let mut b = [0u16; 64]; let n = GetClassNameW(GetForegroundWindow(), b.as_mut_ptr(), 64); println!("clicked on {} at {w}x{h}", String::from_utf16_lossy(&b[..n as usize])); } }
 /// The whole desktop.
 fn shoot(name: &str) { unsafe {
     let (w, h) = (GetSystemMetrics(SM_CXSCREEN), GetSystemMetrics(SM_CYSCREEN)); let scr = GetDC(null_mut()); let dc = CreateCompatibleDC(scr); let mut bi: BITMAPINFO = std::mem::zeroed(); bi.bmiHeader = BITMAPINFOHEADER { biSize: size_of::<BITMAPINFOHEADER>() as u32, biWidth: w, biHeight: -h, biPlanes: 1, biBitCount: 32, ..std::mem::zeroed() };
@@ -115,8 +117,9 @@ fn comes_after_the_released_ones() {
     for old in all {
         println!("--- {}", old.file_name().unwrap().display()); let mut h = Home::new("greeted=yes\nlanguage=en\ncolour=snowy\ncheck_for_updates=no\nupdate_found=1.8.0\n"); let exe = h.dir.join("my owl.exe"); std::fs::copy(&old, &exe).unwrap();
         let mut one = h.run(&exe, &[]); until("the old owl", 10, || pid() == one.id()); nap(1500); std::fs::rename(&exe, h.dir.join("my owl.exe.old")).unwrap(); std::fs::copy(env!("CARGO_BIN_EXE_owl-cursor"), &exe).unwrap();
+        work_elsewhere();
         let two = h.run(&exe, &["--after", &one.id().to_string()]); close("OwlCursorHost"); until("the old one leaves", 15, || one.try_wait().unwrap().is_some()); until("the new one runs", 15, || pid() == two.id()); h.first = Some(two);
-        until("the settings open by themselves", 30, settings_open); nap(400); assert!(in_front(), "the settings are behind something"); assert!(!h.dir.join("my owl.exe.old").exists()); nap(500); close_settings(); until("the sign", 30, || shown("OwlCursorSign")); until("it is taken away again", 60, || h.has("shown_home=yes") && !shown("OwlCursorSign")); assert!(h.has("colour=Snowy"));
+        until("the settings open by themselves", 30, settings_open); nap(400); shoot("in-front"); assert!(in_front(), "the settings are behind something"); assert!(!h.dir.join("my owl.exe.old").exists()); nap(500); close_settings(); until("the sign", 30, || shown("OwlCursorSign")); until("it is taken away again", 60, || h.has("shown_home=yes") && !shown("OwlCursorSign")); assert!(h.has("colour=Snowy"));
         close("OwlCursorHost"); until("it leaves", 10, || pid() == 0); let again = h.run(&exe, &[]); until("it runs again", 10, || pid() == again.id()); for n in 0..160 { fidget(n); nap(25); assert!(!settings_open() && !shown("OwlCursorSign"), "once is enough"); } let _ = h.first.replace(again).map(|mut c| c.wait());
     }
 }
