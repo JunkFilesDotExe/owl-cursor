@@ -1,24 +1,20 @@
-name: Windows
-on: [push, workflow_dispatch]
+name: Trial
+on: [push]
 permissions:
   contents: read
 concurrency:
-  group: windows-${{ github.ref }}
+  group: trial
   cancel-in-progress: true
 jobs:
   build:
     runs-on: windows-latest
-    timeout-minutes: 20
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
       - run: cargo build --release --locked
+        working-directory: trial
         env: { RUSTFLAGS: "-C target-feature=+crt-static" }
-      - run: cargo test --release --locked -- --nocapture
-        env: { RUSTFLAGS: "-C target-feature=+crt-static" }
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with:
-          name: owl-cursor
-          path: |
-            target/release/owl-cursor.exe
-            target/shots
+      - run: |
+          Get-CimInstance Win32_VideoController | Format-List Name, AdapterCompatibility, CurrentRefreshRate
+          Get-ChildItem trial/target/release/*.exe | Format-Table Name, Length
+          foreach ($n in 1..2) { foreach ($e in "ulw", "d3d11", "wgpu12") { & "trial/target/release/$e.exe"; "exit $LASTEXITCODE" } }
