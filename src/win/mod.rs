@@ -4,6 +4,7 @@ mod card;
 mod errand;
 mod free;
 mod holiday;
+mod icon;
 mod install;
 mod lang;
 mod layer;

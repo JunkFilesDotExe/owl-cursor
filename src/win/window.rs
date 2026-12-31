@@ -18,7 +18,7 @@ const KEY: i32 = 20; const FREE: i32 = 42; const DISTANCE: i32 = 40; const SIDE:
 /// Layout, in units of 1/96 inch.
 const STRIP: i32 = 190; const WIDE: i32 = 560; const TALL: i32 = 692;
 
-pub struct Panel { pub hwnd: HWND, dpi: i32, fonts: [HFONT; 2], look: (f32, f32), born: Instant, focus: HWND, pix: Pixmap, dc: HDC, bmp: HBITMAP, bits: *mut u8, pose: [f32; N], drawn: Option<Look>, on_card: bool, list: owl::shapes::Shapes }
+pub struct Panel { pub hwnd: HWND, dpi: i32, fonts: [HFONT; 2], look: (f32, f32), worn: Option<usize>, born: Instant, focus: HWND, pix: Pixmap, dc: HDC, bmp: HBITMAP, bits: *mut u8, pose: [f32; N], drawn: Option<Look>, on_card: bool, list: owl::shapes::Shapes }
 impl Drop for Panel { fn drop(&mut self) { unsafe { for f in self.fonts { DeleteObject(f); } DeleteDC(self.dc); if !self.bmp.is_null() { DeleteObject(self.bmp); } } } }
 
 pub unsafe fn register(inst: HINSTANCE) {
@@ -46,11 +46,11 @@ unsafe extern "system" fn proc(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LRESULT
         WM_EXITSIZEMOVE | WM_EXITMENULOOP => super::lend_loop(a.host, false),
         WM_ACTIVATE => { let p = a.panel.as_mut().unwrap(); if w & 0xFFFF == 0 { p.focus = GetFocus(); } else if !p.focus.is_null() { SetFocus(p.focus); } }
         WM_DPICHANGED => {
-            let r = &*(l as *const RECT); a.panel.as_mut().unwrap().dpi = (w & 0xFFFF) as i32;
+            let r = &*(l as *const RECT); let p = a.panel.as_mut().unwrap(); p.dpi = (w & 0xFFFF) as i32; p.worn = None;
             SetWindowPos(h, null_mut(), r.left, r.top, r.right - r.left, r.bottom - r.top, SWP_NOZORDER | SWP_NOACTIVATE); a.fill_panel();
         }
         REBUILD => a.fill_panel(),
-        WM_CLOSE => { a.card.end_preview(); a.panel = None; if a.asked != Some(Answer::Asking) { a.asked = None; } DestroyWindow(h); a.settings_closed(); }
+        WM_CLOSE => { a.card.end_preview(); a.panel = None; super::icon::take_off(h); if a.asked != Some(Answer::Asking) { a.asked = None; } DestroyWindow(h); a.settings_closed(); }
         _ => return DefWindowProcW(h, m, w, l),
     }
     0
@@ -105,8 +105,8 @@ impl App {
         let (w, h, a) = (r.right - r.left, r.bottom - r.top, mi.rcWork);
         let hwnd = CreateWindowExW(0, wide(CLASS).as_ptr(), wide("Owl Cursor").as_ptr(), style, (a.left + a.right - w) / 2, (a.top + a.bottom - h) / 2, w, h, null_mut(), null_mut(), self.inst, null());
         let Some(pix) = Pixmap::new(1, 1) else { return }; if hwnd.is_null() { return; }
-        self.panel = Some(Panel { hwnd, dpi, fonts: [null_mut(); 2], look: (0.0, 0.0), born: Instant::now(), focus: null_mut(), pix, dc: CreateCompatibleDC(null_mut()), bmp: null_mut(), bits: null_mut(), pose: REST, drawn: None, on_card: false, list: Default::default() });
-        self.fill_panel();
+        self.panel = Some(Panel { hwnd, dpi, fonts: [null_mut(); 2], look: (0.0, 0.0), worn: None, born: Instant::now(), focus: null_mut(), pix, dc: CreateCompatibleDC(null_mut()), bmp: null_mut(), bits: null_mut(), pose: REST, drawn: None, on_card: false, list: Default::default() });
+        self.fill_panel(); self.show_preview();
         SetTimer(hwnd, 1, 33, None); ShowWindow(hwnd, SW_SHOW); SetForegroundWindow(hwnd);
         // After an update Windows does not let it come to the front. This puts it above the others all the same.
         if GetForegroundWindow() != hwnd { for z in [HWND_TOPMOST, HWND_NOTOPMOST] { SetWindowPos(hwnd, z, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE); } }
@@ -173,7 +173,9 @@ impl App {
 
     /// The owl beside the controls. When the card draws the other one, it draws this one too.
     unsafe fn show_preview(&mut self) {
-        let theme = THEMES[self.set.theme].1; let Some(p) = &mut self.panel else { return }; p.move_owl(); p.pose[HAT] = self.owl.hat as u8 as f32;
+        let theme = THEMES[self.set.theme].1; let Some(p) = &mut self.panel else { return }; p.move_owl();
+        if p.worn != Some(self.set.theme) { p.worn = Some(self.set.theme); super::icon::wear(p.hwnd, self.set.theme); }
+        p.pose[HAT] = self.owl.hat as u8 as f32;
         let (w, h, ox, oy, k) = p.strip(); let look = Look { pose: p.pose, at: (ox, oy), k, theme, marker: None, bits: false };
         if p.on_card == (self.card.state == State::On) && p.drawn.as_ref().is_some_and(|d| d.same(&look)) { return; }
         let was = p.on_card; list_owl(&mut p.list, (w as u32, h as u32), (ox, oy, k), &p.pose, theme, &[], None);

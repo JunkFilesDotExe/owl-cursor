@@ -412,6 +412,18 @@ fn chevron(on: &Ellipsoid, spot: V3, x: f32, y: f32, k: f32, rgb: u32, marks: &m
     if let Some(d) = on.decal(spot, &[(x - 2.4 * k, y + 1.3 * k), (x, y - 1.5 * k), (x + 2.4 * k, y + 1.3 * k)]) { marks.push(Mark::Line(d, 2.0 * seen, rgb)); }
 }
 
+/// The owl as an icon. Small ones show only the head, so that the eyes stay readable.
+pub fn icon(theme: Theme, s: u32) -> Option<Pixmap> {
+    let big = s * 4; let mut px = Pixmap::new(big, big)?; let mut pose = REST; pose[LID] = 0.0;
+    let (k, drop) = if s <= 32 { (big as f32 / 74.0, 26.0) } else { (big as f32 / 112.0, -8.0) };
+    draw_owl(&mut Canvas { px: &mut px, ox: big as f32 * 0.5, oy: big as f32 + drop * k, k, alpha: 1.0 }, &pose, theme, &[]);
+    let mut small = Pixmap::new(s, s)?;
+    for (i, d) in small.data_mut().chunks_exact_mut(4).enumerate() {
+        let (x, y) = (i as u32 % s * 4, i as u32 / s * 4);
+        for (c, v) in d.iter_mut().enumerate() { *v = ((0..16).map(|j| px.data()[(((y + j / 4) * big + x + j % 4) * 4) as usize + c] as u32).sum::<u32>() / 16) as u8; }
+    }
+    Some(small)
+}
 pub fn draw_owl(cv: &mut Canvas, x: &[f32; N], theme: Theme, bits: &[Particle]) {
     SCRATCH.with(|s| { let Scratch { ink, room } = &mut *s.borrow_mut(); draw(room, &mut cv.pen(ink), x, theme, bits) });
 }
