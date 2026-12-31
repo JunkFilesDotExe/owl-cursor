@@ -35,7 +35,7 @@ jobs:
       - uses: actions/cache@v4
         with: { path: "~/.cargo/registry\ntarget", key: "program-${{ hashFiles('Cargo.lock', '.github/workflows/windows.yml') }}" }
       - run: rustup target add wasm32-unknown-unknown
-      - run: cargo build --release --locked
+      - run: cargo build --release --locked --features try-out
       - run: (Get-Item target/release/owl-cursor.exe).Length; (Get-FileHash target/release/owl-cursor.exe).Hash
       - uses: actions/upload-artifact@v4
         with: { name: owl-cursor-try, path: target/release/owl-cursor.exe }
@@ -48,6 +48,7 @@ jobs:
         include:
           - { name: owl, test: "--lib --examples --test owl --test party --test update -- --nocapture" }
           - { name: page, test: "--test page -- --nocapture --test-threads=1" }
+          - { name: install, test: "--features pretend-holidays --test install -- --nocapture --test-threads=1" }
           - { name: updater, test: "--features test-updates,pretend-holidays --test updater -- --nocapture --test-threads=1" }
           - { name: new-year, test: "--features pretend-holidays --test holidays -- --nocapture --test-threads=1 both_scenes not_now" }
           - { name: winter, test: "--features pretend-holidays --test holidays -- --nocapture --test-threads=1 --skip both_scenes --skip not_now" }
