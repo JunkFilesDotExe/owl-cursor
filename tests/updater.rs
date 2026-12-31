@@ -52,7 +52,7 @@ impl Home {
         let note = b"owl-cursor 9.8.7\n".to_vec(); h.site.put("latest/download/latest.txt.minisig", h.sign(&note, "the newest version")); h.site.put("latest/download/latest.txt", note); h
     }
     fn sign(&self, data: &[u8], says: &str) -> Vec<u8> { sign(Some(&self.pair.pk), &self.pair.sk, Cursor::new(data), Some(says), None).unwrap().to_string().into_bytes() }
-    fn start(&self) -> Child { Command::new(&self.exe).env("APPDATA", &self.dir).env("OWL_UPDATE_KEY", self.pair.pk.to_box().unwrap().to_string()).env("OWL_UPDATE_FROM", &self.site.at).env("OWL_CLOCK", self.clock).spawn().unwrap() }
+    fn start(&self) -> Child { Command::new(&self.exe).env("APPDATA", &self.dir).env("LOCALAPPDATA", &self.dir).env("OWL_UPDATE_KEY", self.pair.pk.to_box().unwrap().to_string()).env("OWL_UPDATE_FROM", &self.site.at).env("OWL_CLOCK", self.clock).spawn().unwrap() }
     fn settings(&self) -> String { fs::read_to_string(self.dir.join("OwlCursor/settings.txt")).unwrap_or_default() }
     fn files(&self) -> Vec<String> { let mut v: Vec<_> = fs::read_dir(&self.dir).unwrap().map(|f| f.unwrap().file_name().into_string().unwrap()).filter(|n| n.contains(".exe")).collect(); v.sort(); v }
 }
@@ -91,6 +91,20 @@ fn click_to_update() {
     let asked = h.site.asked.lock().unwrap(); println!("a whole request:\n{}", asked[0]); for a in asked.iter() { let low = a.to_lowercase(); assert!(low.starts_with("get ") && !low.contains("cookie") && !low.contains("referer") && !low.contains("windows"), "{a}"); } drop(asked);
     quit(); let _ = fs::remove_dir_all(&h.dir);
 }
+/// An installed owl puts the new version in its own place, and Windows' list of installed apps says so.
+#[test]
+fn an_installed_owl_stays_listed() {
+    use windows_sys::Win32::System::Registry::*; const LIST: &str = r"Software\Microsoft\Windows\CurrentVersion\Uninstall\OwlCursor";
+    let read = |n: &str| { let mut b = [0u16; 1024]; let mut s = 2048; unsafe { (RegGetValueW(HKEY_CURRENT_USER, wide(LIST).as_ptr(), wide(n).as_ptr(), RRF_RT_REG_SZ, null_mut(), b.as_mut_ptr().cast(), &mut s) == 0).then(|| String::from_utf16_lossy(&b[..s as usize / 2 - 1])) } };
+    let _desk = DESK.lock().unwrap_or_else(|e| e.into_inner()); if read("InstallLocation").is_some() { println!("an owl is installed here: not touching that"); return; }
+    let mut h = Home::new("listed", ""); h.exe = h.dir.join(r"Programs\Owl Cursor\owl-cursor.exe"); fs::create_dir_all(h.exe.parent().unwrap()).unwrap(); fs::copy(env!("CARGO_BIN_EXE_owl-cursor"), &h.exe).unwrap();
+    let mut new = fs::read(&h.exe).unwrap(); new.extend(b"a newer owl"); h.site.put("download/v9.8.7/owl-cursor.exe", new.clone()); h.site.put("download/v9.8.7/owl-cursor.exe.minisig", h.sign(&new, "owl-cursor 9.8.7"));
+    let mut owl = h.start(); let pid = owl.id(); let p = sign_planted(&h); wait_for("the list", 5000, || read("DisplayVersion").as_deref() == Some(env!("CARGO_PKG_VERSION"))); let old = wide("0.0.1"); unsafe { RegSetKeyValueW(HKEY_CURRENT_USER, wide(LIST).as_ptr(), wide("DisplayVersion").as_ptr(), REG_SZ, old.as_ptr().cast(), 12); }
+    nap(1800); go(p.0, p.1 + 2); nap(500); mouse(MOUSEEVENTF_LEFTDOWN, 0, 0); nap(40); mouse(MOUSEEVENTF_LEFTUP, 0, 0);
+    wait_for("the old program to end", 15000, || owl.try_wait().unwrap().is_some()); wait_for("the new program", 10000, || !find("OwlCursorHost").is_null() && owner_of(find("OwlCursorHost")) != pid); assert_eq!(fs::read(&h.exe).unwrap(), new);
+    wait_for("the list to say the version that runs", 8000, || read("DisplayVersion").as_deref() == Some(env!("CARGO_PKG_VERSION"))); assert!(read("UninstallString").is_some_and(|u| u.contains(r"Programs\Owl Cursor\owl-cursor.exe")));
+    quit(); unsafe { RegDeleteTreeW(HKEY_CURRENT_USER, wide(LIST).as_ptr()); } let _ = fs::remove_dir_all(&h.dir);
+}
 #[test]
 fn ignored_it_becomes_a_letter() {
     let _desk = DESK.lock().unwrap_or_else(|e| e.into_inner()); let h = Home::new("letter", if is_wine() { "" } else { "hide_arrow=yes\r\n" }); // then the arrow has to come back for the flight
@@ -120,7 +134,7 @@ fn by_hand() {
     let _desk = DESK.lock().unwrap_or_else(|e| e.into_inner()); let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_secs(); let h = Home::new("hand", &format!("update_checked={now}\r\n")); let note = h.site.files.lock().unwrap().clone(); h.site.files.lock().unwrap().clear();
     let mut owl = h.start(); for n in 0..80 { fidget(n); nap(50); } assert!(h.site.asked.lock().unwrap().is_empty(), "asked twice in a day");
     unsafe { PostMessageW(find("OwlCursorHost"), WM_APP + 2, 0, 0); } wait_for("the settings", 4000, || shown("OwlCursorSettings")); let kid = |i| unsafe { GetDlgItem(find("OwlCursorSettings"), i) }; let says = || { let mut b = [0u16; 200]; let n = unsafe { GetWindowTextW(kid(33), b.as_mut_ptr(), 200) }; String::from_utf16_lossy(&b[..n as usize]) };
-    let press = || unsafe { PostMessageW(find("OwlCursorSettings"), WM_COMMAND, 34, kid(34) as isize); }; assert!(says().starts_with("Asks GitHub"), "{}", says()); press(); wait_for("no answer", 5000, || says().starts_with("No answer"));
+    let press = || unsafe { PostMessageW(find("OwlCursorSettings"), WM_COMMAND, 34, kid(34) as isize); }; assert!(says().starts_with("Once a day"), "{}", says()); press(); wait_for("no answer", 5000, || says().starts_with("Couldn't check"));
     let v = env!("CARGO_PKG_VERSION"); let same = format!("owl-cursor {v}\n").into_bytes(); h.site.put("latest/download/latest.txt.minisig", h.sign(&same, "x")); h.site.put("latest/download/latest.txt", same); press(); wait_for("the newest", 5000, || says().starts_with("You have the newest"));
     *h.site.files.lock().unwrap() = note; press(); wait_for("a newer one", 5000, || says() == "9.8.7 is here!"); shoot("9-by-hand"); unsafe { PostMessageW(find("OwlCursorSettings"), WM_CLOSE, 0, 0); } let _ = sign_planted(&h); quit(); let _ = owl.wait(); let _ = fs::remove_dir_all(&h.dir);
 }
