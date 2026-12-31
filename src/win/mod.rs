@@ -23,6 +23,7 @@ use windows_sys::Win32::UI::{HiDpi::*, Input::KeyboardAndMouse::*, Input::*, She
 pub fn wide(s: &str) -> Vec<u16> { s.encode_utf16().chain(Some(0)).collect() }
 
 const WM_TRAY: u32 = WM_APP + 1;
+const WM_FRAME: u32 = WM_APP + 3; // the screen has moved on while a menu has the message loop
 const WM_HELLO: u32 = WM_APP + 2; // a second copy was started: open the settings
 const HOST_CLASS: &str = "OwlCursorHost";
 const ROOMY: f32 = 1.0e6;
@@ -123,8 +124,11 @@ pub fn main() {
             // One short wait is only a late start. Several in a row mean that nothing is being waited for.
             quick = if t.elapsed() < Duration::from_millis(1) { quick + 1 } else { 0 };
             if quick > 2 { std::thread::sleep(Duration::from_millis(7)); }
+            // One message at a time, or they would pile up in front of the menu's own.
+            if BORROWED.load(Relaxed) && !ASKED.swap(true, Relaxed) { PostMessageW(host_id as HWND, WM_FRAME, 0, 0); }
             SetEvent(frame_id as HANDLE);
         } });
+        let _ = PACER.set(pacer.thread().clone());
 
         let mut msg: MSG = std::mem::zeroed();
         'run: loop {
@@ -157,6 +161,14 @@ pub fn main() {
     }
 }
 static ANIMATING: AtomicBool = AtomicBool::new(false);
+static PACER: std::sync::OnceLock<std::thread::Thread> = std::sync::OnceLock::new();
+static BORROWED: AtomicBool = AtomicBool::new(false); static ASKED: AtomicBool = AtomicBool::new(false);
+/// An open menu, or a window being dragged, takes over the message loop. The screen's refresh goes on pacing the owl
+/// through messages then, with a slow timer in case the screen stops.
+unsafe fn lend_loop(host: HWND, on: bool) {
+    BORROWED.store(on, Relaxed);
+    if on { ASKED.store(false, Relaxed); ANIMATING.store(true, Relaxed); if let Some(p) = PACER.get() { p.unpark(); } SetTimer(host, 1, 30, None); } else { KillTimer(host, 1); }
+}
 
 fn tick() {
     let Some(a) = app() else { return };
@@ -172,7 +184,8 @@ unsafe extern "system" fn host_proc(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LR
     let Some(a) = app() else { return DefWindowProcW(h, m, w, l) };
     match m {
         WM_INPUT => { a.raw(l as HRAWINPUT); return DefWindowProcW(h, m, w, l); }
-        WM_TIMER => tick(), // only while the tray menu is open and has taken over the message loop
+        WM_FRAME => { ASKED.store(false, Relaxed); tick(); }
+        WM_TIMER => if a.last.elapsed() > Duration::from_millis(25) { tick(); },
         WM_TRAY => if matches!(l as u32, WM_RBUTTONUP | WM_LBUTTONUP | WM_CONTEXTMENU) { a.open_menu(); },
         WM_HELLO => { a.paused = false; a.owl.play(owl::Trick::Hoot); a.open_panel(); }
         WM_HOTKEY => a.key_pressed(w),
@@ -410,9 +423,9 @@ impl App {
         add(m, false, id::QUIT, w.quit);
         let mut p = POINT { x: 0, y: 0 }; GetCursorPos(&mut p);
         SetForegroundWindow(self.host);
-        SetTimer(self.host, 1, 15, None); // keep the owl moving while the menu is open
+        lend_loop(self.host, true);
         let pick = TrackPopupMenu(m, TPM_RETURNCMD | TPM_NONOTIFY | TPM_RIGHTBUTTON, p.x, p.y, 0, self.host, null()) as usize;
-        KillTimer(self.host, 1);
+        lend_loop(self.host, false);
         PostMessageW(self.host, WM_NULL, 0, 0);
         DestroyMenu(m);
         self.chosen(pick);
