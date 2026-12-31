@@ -133,6 +133,8 @@ mod web {
             },
             // Only now, so that nobody sees it empty.
             WM_READY | WM_TIMER => if KillTimer(h, 1) != 0 || IsWindowVisible(h) == 0 { ShowWindow(h, SW_SHOW); SetForegroundWindow(h); if let Some(v) = VIEW.as_ref() { let _ = v.focus(); } },
+            // Minimised: nothing to draw for. wry keeps the page at its size.
+            WM_SIZE => { if let Some(v) = VIEW.as_ref() { let _ = v.evaluate_script(if w == SIZE_MINIMIZED as usize { "window.rest(true)" } else { "window.rest(false)" }); } return DefWindowProcW(h, m, w, l); }
             WM_SETTINGCHANGE => dress(h),
             WM_SETFOCUS => if let Some(v) = VIEW.as_ref() { let _ = v.focus(); },
             WM_DPICHANGED => { let r = &*(l as *const RECT); SetWindowPos(h, null_mut(), r.left, r.top, r.right - r.left, r.bottom - r.top, SWP_NOZORDER | SWP_NOACTIVATE); }
