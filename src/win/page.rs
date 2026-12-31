@@ -119,6 +119,9 @@ mod web {
     const WM_TOLD: u32 = WM_APP + 1; const WM_READY: u32 = WM_APP + 2;
     static TOLD: Mutex<Vec<String>> = Mutex::new(Vec::new());
     static mut VIEW: *mut WebView = null_mut();
+    static mut WORN: usize = usize::MAX; // the colour of the window's icons
+    /// The owl's colour, from what the page is told.
+    fn colour(told: &str) -> Option<usize> { let t = told.split_once("\"colour\":")?.1; t[..t.find(|c: char| !c.is_ascii_digit())?].parse().ok().filter(|c| *c < THEMES.len()) }
 
     struct Frame(isize);
     impl HasWindowHandle for Frame { fn window_handle(&self) -> std::result::Result<WindowHandle<'_>, HandleError> { let h = Win32WindowHandle::new(std::num::NonZeroIsize::new(self.0).ok_or(HandleError::Unavailable)?); Ok(unsafe { WindowHandle::borrow_raw(RawWindowHandle::Win32(h)) }) } }
@@ -136,7 +139,7 @@ mod web {
         match m {
             WM_TOLD => for t in std::mem::take(&mut *TOLD.lock().unwrap_or_else(|e| e.into_inner())) {
                 if t == "front" { if IsIconic(h) != 0 { ShowWindow(h, SW_RESTORE); } to_the_front(h); }
-                else if let Some(v) = VIEW.as_ref() { let _ = v.evaluate_script(&format!("window.owl({t})")); }
+                else { if let Some(c) = colour(&t) { if WORN != c { WORN = c; super::super::icon::wear(h, c); } } if let Some(v) = VIEW.as_ref() { let _ = v.evaluate_script(&format!("window.owl({t})")); } }
             },
             // Only now, so that nobody sees it empty.
             WM_READY | WM_TIMER => if KillTimer(h, 1) != 0 || IsWindowVisible(h) == 0 { ShowWindow(h, SW_SHOW); to_the_front(h); if let Some(v) = VIEW.as_ref() { let _ = v.focus(); } },
@@ -144,8 +147,8 @@ mod web {
             WM_SIZE => { if let Some(v) = VIEW.as_ref() { let _ = v.evaluate_script(if w == SIZE_MINIMIZED as usize { "window.rest(true)" } else { "window.rest(false)" }); } return DefWindowProcW(h, m, w, l); }
             WM_SETTINGCHANGE => dress(h),
             WM_SETFOCUS => if let Some(v) = VIEW.as_ref() { let _ = v.focus(); },
-            WM_DPICHANGED => { let r = &*(l as *const RECT); SetWindowPos(h, null_mut(), r.left, r.top, r.right - r.left, r.bottom - r.top, SWP_NOZORDER | SWP_NOACTIVATE); }
-            WM_DESTROY => { let mut o = std::io::stdout(); let _ = writeln!(o, "closed").and_then(|_| o.flush()); PostQuitMessage(0); }
+            WM_DPICHANGED => { let r = &*(l as *const RECT); SetWindowPos(h, null_mut(), r.left, r.top, r.right - r.left, r.bottom - r.top, SWP_NOZORDER | SWP_NOACTIVATE); if WORN < THEMES.len() { super::super::icon::wear(h, WORN); } }
+            WM_DESTROY => { super::super::icon::take_off(h); let mut o = std::io::stdout(); let _ = writeln!(o, "closed").and_then(|_| o.flush()); PostQuitMessage(0); }
             _ => return DefWindowProcW(h, m, w, l),
         }
         0
@@ -162,7 +165,7 @@ mod web {
             let style = WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU | WS_MINIMIZEBOX | WS_CLIPCHILDREN; let px = |v: i32| (v * dpi as i32 + 48) / 96;
             let mut r = RECT { left: 0, top: 0, right: px(WIDE), bottom: px(TALL) }; AdjustWindowRectExForDpi(&mut r, style, 0, 0, dpi); let (w, h) = ((r.right - r.left).min(a.right - a.left), (r.bottom - r.top).min(a.bottom - a.top));
             let hwnd = CreateWindowExW(0, class.as_ptr(), wide("Owl Cursor").as_ptr(), style, (a.left + a.right - w) / 2, (a.top + a.bottom - h) / 2, w, h, null_mut(), null_mut(), inst, null());
-            if hwnd.is_null() { println!("no web view"); return; } dress(hwnd); let id = hwnd as isize;
+            if hwnd.is_null() { println!("no web view"); return; } dress(hwnd); super::super::icon::name(hwnd); let id = hwnd as isize;
             // Its own folder, or it would make one beside the program.
             let mut context = WebContext::new(std::env::var_os("LOCALAPPDATA").map(|d| std::path::PathBuf::from(d).join("OwlCursor").join("WebView")));
             let view = WebViewBuilder::new_with_web_context(&mut context)

@@ -72,6 +72,21 @@ mod desktop {
         // A second start brings it to the front instead of making another.
         let mut two = Command::new(env!("CARGO_BIN_EXE_owl-cursor")).env("APPDATA", &h.1).spawn().unwrap(); let _ = two.wait(); nap(800); assert!(page().is_some() && find("OwlCursorSettings").is_null()); close(); drop(h);
     }
+    /// The colour of the owl on a window's icon, as the taskbar gets it.
+    fn worn(h: HWND, which: u32) -> Option<&'static str> { unsafe {
+        let icon = SendMessageW(h, WM_GETICON, which as usize, 0) as HICON; let mut i: ICONINFO = std::mem::zeroed(); if icon.is_null() || GetIconInfo(icon, &mut i) == 0 { return None; }
+        let mut b: BITMAP = std::mem::zeroed(); GetObjectW(i.hbmColor as _, size_of::<BITMAP>() as i32, (&raw mut b).cast()); let s = b.bmWidth; let mut bi: BITMAPINFO = std::mem::zeroed(); bi.bmiHeader = BITMAPINFOHEADER { biSize: size_of::<BITMAPINFOHEADER>() as u32, biWidth: s, biHeight: -s, biPlanes: 1, biBitCount: 32, ..std::mem::zeroed() };
+        let mut is = vec![0u8; (s * s * 4) as usize]; let dc = GetDC(null_mut()); GetDIBits(dc, i.hbmColor, 0, s as u32, is.as_mut_ptr().cast(), &mut bi, DIB_RGB_COLORS); ReleaseDC(null_mut(), dc); DeleteObject(i.hbmColor as _); DeleteObject(i.hbmMask as _);
+        use owl::draw::Theme::*; [("Midnight", Midnight), ("Tawny", Tawny), ("Snowy", Snowy)].into_iter().min_by_key(|(_, t)| { let p = owl::draw::icon(*t, s as u32).unwrap(); p.data().chunks_exact(4).zip(is.chunks_exact(4)).map(|(a, b)| a[0].abs_diff(b[2]) as u32 + a[1].abs_diff(b[1]) as u32 + a[2].abs_diff(b[0]) as u32).sum::<u32>() }).map(|x| x.0)
+    } }
+    #[test]
+    fn its_icon_follows_the_colour() {
+        let _desk = DESK.lock().unwrap_or_else(|e| e.into_inner()); let both = |h: HWND, c: &str| [ICON_SMALL, ICON_BIG].iter().all(|w| worn(h, *w) == Some(c));
+        let h = Home::new("colour=Snowy\n"); open(); assert!(both(page().unwrap(), "Snowy"), "on opening"); nap(1500); click(590, 150); h.soon("colour=Tawny"); until("tawny icons on the page", 4, || both(page().unwrap(), "Tawny")); close(); open(); assert!(both(page().unwrap(), "Tawny"), "on opening again"); close(); drop(h);
+        // The plain window has them too.
+        let h = Home::new("colour=Snowy\nplain_settings=yes\n"); unsafe { PostMessageW(find("OwlCursorHost"), WM_APP + 2, 0, 0); } let w = || find("OwlCursorSettings"); until("the plain window", 10, || !w().is_null() && unsafe { IsWindowVisible(w()) } != 0); assert!(both(w(), "Snowy"), "on opening");
+        unsafe { let list = GetDlgItem(w(), 10); SendMessageW(list, CB_SETCURSEL, 1, 0); SendMessageW(w(), WM_COMMAND, 10 | (CBN_SELCHANGE as usize) << 16, list as LPARAM); } until("tawny icons on the plain window", 4, || both(w(), "Tawny")); drop(h);
+    }
     #[test]
     fn it_leaves_nothing_behind() {
         let _desk = DESK.lock().unwrap_or_else(|e| e.into_inner()); let mut h = Home::new("high_performance=yes\n"); let owl = h.0.id();
