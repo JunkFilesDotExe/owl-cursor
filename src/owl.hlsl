@@ -69,13 +69,27 @@ float shows(Hide h, float2 p, bool seam) {
 // How far a point is from the line through a and b, on the side where c is.
 float side(float2 p, float2 a, float2 b, float2 c) { float2 e = b - a, n = float2(-e.y, e.x) / max(length(e), 1e-4); return dot(p - a, n) * (dot(c - a, n) < 0 ? -1 : 1); }
 
+// Twice the area between two arrows; below 0 if the second is on the other side of the first.
+float turn(float2 a, float2 b) { return a.x * b.y - a.y * b.x; }
+
 float4 ps(Mid i) : SV_Target {
     float2 p = i.at.xy, a = i.p01.xy, b = i.p01.zw, c = i.p2r.xy; float cover;
     if (i.kind & 4) {
         float3 r = float3(i.p2r.zw, i.r2), away = float3(side(p, a, b, c), side(p, b, c, a), side(p, c, a, b));
         away += (1 - r) * 9; cover = saturate(min(away.x, min(away.y, away.z)) + 0.5);
     } else if (i.kind & 1) cover = saturate(side(p, b, c, a) + 0.5);
-    else cover = saturate(0.5 - min(skin(p, a, i.p2r.z, b, i.p2r.w), skin(p, b, i.p2r.w, c, i.r2)));
+    else {
+        float d = skin(p, a, i.p2r.z, b, i.p2r.w);
+        // Three balls: the skin also joins the last to the first, and fills what lies between all three. Two come with b == c.
+        if (any(b != c)) {
+            d = min(d, min(skin(p, b, i.p2r.w, c, i.r2), skin(p, c, i.r2, a, i.p2r.z)));
+            // Balls in a row, like a feather's, have nothing between them, so a hair's breadth does not count: along the row it is rounding.
+            float way = turn(b - a, c - a) < 0 ? -1 : 1;
+            float3 inside = way * float3(turn(b - a, p - a), turn(c - b, p - b), turn(a - c, p - c)) / max(float3(length(b - a), length(c - b), length(a - c)), 1e-3);
+            float deep = min(inside.x, min(inside.y, inside.z)); if (deep > 0.05) d = min(d, -deep);
+        }
+        cover = saturate(0.5 - d);
+    }
     uint hide = i.kind >> 8; if (hide > 0 && cover > 0) cover *= shows(hides[hide - 1], p, (i.kind & 2) != 0);
     float alpha = i.color.a * cover; return float4(i.color.rgb * alpha, alpha);
 }

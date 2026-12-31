@@ -281,6 +281,9 @@ impl Canvas<'_> {
     }
     /// The small spot that marks the exact click point when the system arrow is hidden.
     pub fn marker(&mut self, x: f32, y: f32, px: f32) { SCRATCH.with(|s| self.pen(&mut s.borrow_mut().ink).marker(x, y, px)); }
+    /// A small wooden sign, `w` by `h`, with a stick towards the edge of the screen it belongs to. The origin is the
+    /// middle of its upper side.
+    pub fn sign(&mut self, w: f32, h: f32, stick: (f32, f32), lit: bool) { SCRATCH.with(|s| self.pen(&mut s.borrow_mut().ink).sign(w, h, stick, lit)); }
     pub fn yarn(&mut self, r: f32, rot: f32) { SCRATCH.with(|s| self.pen(&mut s.borrow_mut().ink).yarn(r, rot)); }
 }
 
@@ -322,6 +325,16 @@ impl Pen<'_> {
         self.fill(&pts, rgb);
     }
     fn marker(&mut self, x: f32, y: f32, px: f32) { let k = px / self.k; self.dot((x, y), 4.2 * k, 0xffffff); self.dot((x, y), 2.7 * k, 0xe8590c); }
+    fn sign(&mut self, w: f32, h: f32, stick: (f32, f32), lit: bool) {
+        let board = |g: f32| -> Vec<P2> { let r = 6.0; (0..32).map(|i| { let (s, c) = (i as f32 * std::f32::consts::TAU / 32.0).sin_cos(); ((w * 0.5 - r) * if (8..24).contains(&i) { -1.0 } else { 1.0 } + (r + g) * c, -h * 0.5 + (h * 0.5 - r) * if i < 16 { 1.0 } else { -1.0 } + (r + g) * s) }).collect() };
+        let mid = (0.0, -h * 0.5); let end = (mid.0 + stick.0, mid.1 + stick.1); let post = |p: &mut Self, r: f32| p.balls(&[(v3(mid.0, mid.1, 0.0), r), (v3(end.0, end.1, 0.0), r)], 0.0);
+        let (rim, wood) = (0x5b3a1e, if lit { 0xe8590c } else { 0xf6dfae });
+        for (g, rgb, a, drop) in [(4.4, 0x000000, 0.16, 1.2), (3.2, 0xffffff, 1.0, 0.0)] { self.oy += drop * self.k; self.add(&board(g)); post(self, 2.4 + g); self.oy -= drop * self.k; self.paint(rgb, a, &May::Everywhere); }
+        post(self, 2.4 + RIM); self.paint(rim, 1.0, &May::Everywhere); post(self, 2.4); self.paint(0xb07a45, 1.0, &May::Everywhere);
+        self.fill(&board(RIM), rim); self.fill(&board(0.0), wood);
+        // Two nails.
+        for s in [-1.0, 1.0] { self.dot((s * (w * 0.5 - 5.0), -5.0), 1.1, if lit { 0xffd9c2 } else { 0xb98d55 }); }
+    }
     fn yarn(&mut self, r: f32, rot: f32) {
         self.dot((0., 0.), r + 2.2, 0xffffff); self.dot((0., 0.), r, 0xf4b62c);
         let (s, c) = rot.sin_cos();
@@ -596,6 +609,17 @@ fn draw(room: &mut Room, cv: &mut Pen, x: &[f32; N], theme: Theme, bits: &[Parti
         festive::snow_on_head(x, &head, z, &mut parts);
         festive::hat(x, &head, z, near_tuft, &p, &mut parts);
         if x[HORN] > 0.05 { festive::horn(x, beak_tip, hm, z, &mut parts); }
+    }
+
+    // --- a letter in the beak ---
+    if x[MAIL] > 0.05 {
+        let k = x[MAIL]; let at = |a: f32, b: f32| head.c + hm * v3(a * k, -13.5 + (b - 5.0) * k, 28.0);
+        let (l, r, t, b) = (-9.0, 9.0, 4.5, -7.0); let c = [at(l, t), at(r, t), at(r, b), at(l, b)]; let flat = |p: V3| (p.x, p.y);
+        // In front of everything, or behind it all when the owl looks away.
+        let z = if at(0.0, 0.0).z > head.c.z { head.c.z.max(body.c.z) + 13.0 } else { head.c.z.min(body.c.z) - 30.0 };
+        let paper = 0xfff4d9; let ball = |p: V3| (p, 1.0 * k); let mut marks = vec![Mark::Line(vec![flat(at(l, t)), flat(at(0.0, -2.2)), flat(at(r, t))], 1.5 * k, 0xc9a262)];
+        if front.abs() > 0.3 { marks.push(Mark::Fill(disc(2.5 * k).iter().map(|q| { let m = at(0.0, -1.8); (q.0 * front.abs() + m.x, q.1 + m.y) }).collect(), 0xe8590c)); }
+        parts.push(Part { z, solids: vec![(Solid::Skin(vec![ball(c[0]), ball(c[1]), ball(c[2])]), paper), (Solid::Skin(vec![ball(c[0]), ball(c[2]), ball(c[3])]), paper)], marks, rim: Some(0x8a6a3a), over: None });
     }
 
     parts.sort_by(|a, b| a.z.total_cmp(&b.z));

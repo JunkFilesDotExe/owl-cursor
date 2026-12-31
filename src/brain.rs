@@ -84,6 +84,8 @@ pub struct Owl {
     typing: f32, key_t: f32, foot: bool, key_run: f32,
     peek: f32, night: f32, last_mess: f32,
     pub bits: Vec<Particle>, zed: f32,
+    /// There is a letter to carry.
+    pub mail: bool,
     pub hat: Hat, pub(crate) party: Option<(Act, f32)>, pub(crate) says: f32,
     t: f32, seed: u32, started: bool,
 }
@@ -99,7 +101,7 @@ fn near_angle(from: f32, to: f32) -> f32 { from + (to - from + PI).rem_euclid(TA
 
 impl Owl {
     pub fn new(seed: u32) -> Self {
-        Owl { rig: Rig::default(), pose: REST, feet: Default::default(), grounded: false, hopping: false, hop: 0.0, x: 0., y: 0., vx: 0., vy: 0., gait: Gait::Stand, gait_t: 0., beat: 0., face: 0.0, trick: None,
+        Owl { mail: false, rig: Rig::default(), pose: REST, feet: Default::default(), grounded: false, hopping: false, hop: 0.0, x: 0., y: 0., vx: 0., vy: 0., gait: Gait::Stand, gait_t: 0., beat: 0., face: 0.0, trick: None,
             still: 0., next_fidget: 3.0, next_blink: 2.0, blink: 0., turns: 0., roll_dir: 1.0, held: 0., last: (0., 0.), drag: false,
             press_at: (0., 0.), pspeed: 0., stare: 0., run: (0., 0.), run_t: 0., sweeps: vec![],
             dizzy: 0., spin: 0., pet: None, pet_t: 0., heart: 0., tease: None, den: (0., 0.), last_pounce: -20.0, typing: 0., key_t: 9., foot: false, key_run: 0.,
@@ -281,7 +283,7 @@ impl Owl {
         if i.wheel.abs() > 0.01 { self.tumble(if i.wheel > 0.0 { -1.0 } else { 1.0 }); self.trick = None; }
 
         // --- target pose ---
-        let mut p = REST;
+        let mut p = REST; p[MAIL] = self.mail as u8 as f32;
         let turn = near_angle(self.rig.x[YAW], self.face);
         p[YAW] = turn;
         let mut look = turn; // head heading

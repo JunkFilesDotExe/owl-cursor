@@ -3,7 +3,7 @@
 //! The owl's window lives on the main thread. If that thread ever stops answering for about five seconds,
 //! Windows replaces the window with a stand-in that cannot be see-through: a black box. So the main thread
 //! asks nobody anything. This thread does the asking and leaves the answers where the main thread can read them.
-use super::{arrow, layer, lang, settings, wide};
+use super::{arrow, layer, lang, settings, sign, wide};
 use owl::{draw::*, rig::*};
 use std::ptr::null;
 use std::sync::atomic::{AtomicBool, AtomicI64, AtomicU32, Ordering::Relaxed};
@@ -24,9 +24,12 @@ pub static TYPING: AtomicBool = AtomicBool::new(false); // set by the main threa
 static CARET: AtomicI64 = AtomicI64::new(i64::MIN);
 pub static HIDE_ARROW: AtomicBool = AtomicBool::new(false); // set by the main thread
 
+static WHERE: std::sync::Mutex<Option<sign::Whereabouts>> = std::sync::Mutex::new(None);
+/// The answer to `Ask::Where`, once.
+pub fn whereabouts() -> Option<sign::Whereabouts> { WHERE.lock().unwrap_or_else(|e| e.into_inner()).take() }
 pub fn caret() -> Option<(f32, f32)> { let c = CARET.load(Relaxed); (c != i64::MIN).then_some(((c >> 32) as i32 as f32, c as i32 as f32)) }
 
-pub enum Ask { Tray { what: u32, theme: usize, paused: bool, lang: usize, say: Option<&'static str> }, Save(String), Quit(Sender<()>) }
+pub enum Ask { Tray { what: u32, theme: usize, paused: bool, lang: usize, say: Option<&'static str> }, Where, Save(String), Quit(Sender<()>) }
 
 pub fn run(host: isize, asks: Receiver<Ask>) {
     let host = host as HWND;
@@ -35,6 +38,7 @@ pub fn run(host: isize, asks: Receiver<Ask>) {
     loop {
         match asks.recv_timeout(Duration::from_millis(80)) {
             Ok(Ask::Tray { what, theme, paused, lang, say }) => unsafe { tray(host, what, theme, paused, lang, say) },
+            Ok(Ask::Where) => { let w = unsafe { sign::look(host) }; *WHERE.lock().unwrap_or_else(|e| e.into_inner()) = Some(w); }
             Ok(Ask::Save(text)) => settings::write(&text),
             Ok(Ask::Quit(done)) => { hider.set(false); unsafe { tray(host, NIM_DELETE, 0, false, 0, None); } let _ = done.send(()); return; }
             Err(RecvTimeoutError::Timeout) => {}

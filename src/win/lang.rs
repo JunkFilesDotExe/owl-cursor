@@ -17,6 +17,7 @@ pub struct Words {
     pub themes: [&'static str; 3], pub sizes: [&'static str; 4],
     pub settings: &'static str, pub fast: &'static str, pub fast_note: &'static str, pub smooth: &'static str, pub smooth_note: &'static str, pub close: &'static str,
     pub card: &'static str, pub no_card: &'static str, pub lost_card: &'static str, pub processor: &'static str, pub of_core: &'static str, pub of_card: &'static str, pub fps: &'static str, pub mb: &'static str,
+    pub check: &'static str, pub check_now: &'static str, pub answers: [&'static str; 3], pub check_note: &'static str, pub is_here: fn(&str) -> String, pub update: &'static str, pub updating: &'static str, pub update_failed: &'static str, pub update_to: fn(&str, bool) -> String,
     pub keys: &'static str, pub key_names: [&'static str; 2], pub keys_note: &'static str, pub keys_taken: &'static str,
     pub holidays: &'static str, pub holidays_note: &'static str,
 }
@@ -27,6 +28,8 @@ const EN: Words = Words {
     themes: ["Midnight", "Tawny", "Snowy"], sizes: ["Small", "Medium", "Large", "Huge"],
     settings: "Settings…", fast: "High performance", fast_note: "Smoother on fast screens, but uses more of the processor.", smooth: "Full frame rate at rest and asleep", smooth_note: "The owl stays smooth when it stands still or sleeps, but uses more of the processor then.", close: "Close",
     card: "Draw with the graphics card (trial)", no_card: "No usable graphics card. ", lost_card: "The graphics card failed. ", processor: "Processor", of_core: "of one core", of_card: "of the card", fps: "fps", mb: "MB",
+    check: "Check for updates", check_now: "Check now", answers: ["Asking GitHub…", "You have the newest version.", "No answer from GitHub. Try again later."], check_note: "Asks GitHub once a day. Installs only on your click.", is_here: |v| format!("{v} is here!"), update: "Update", updating: "Updating…", update_failed: "That didn't work",
+    update_to: |v, failed| if failed { format!("Update to {v} (didn't work, try again)") } else { format!("Update to {v}") },
     keys: "Shortcuts", key_names: ["Pause or wake", "Do a trick"], keys_note: "Click a box and press the keys. Backspace clears it.", keys_taken: "That shortcut is already in use. Try a different one.",
     holidays: "Holidays", holidays_note: "A hat in winter, and a party at New Year.",
 };
@@ -37,6 +40,8 @@ const RU: Words = Words {
     themes: ["Полуночная", "Бурая", "Полярная"], sizes: ["Маленькая", "Средняя", "Большая", "Огромная"],
     settings: "Настройки…", fast: "Высокая производительность", fast_note: "Плавнее на быстрых экранах, но сильнее нагружает процессор.", smooth: "Полная частота кадров в покое и во сне", smooth_note: "Сова движется плавно, даже когда стоит или спит, но сильнее нагружает процессор.", close: "Закрыть",
     card: "Рисовать на видеокарте (проба)", no_card: "Подходящей видеокарты нет. ", lost_card: "Видеокарта дала сбой. ", processor: "Процессор", of_core: "одного ядра", of_card: "видеокарты", fps: "к/с", mb: "МБ",
+    check: "Проверять обновления", check_now: "Проверить", answers: ["Спрашиваю GitHub…", "У вас последняя версия.", "GitHub не отвечает. Попробуйте позже."], check_note: "Раз в день на GitHub. Ставит только по клику.", is_here: |v| format!("Вышла {v}!"), update: "Обновить", updating: "Обновляю…", update_failed: "Не получилось",
+    update_to: |v, failed| if failed { format!("Обновить до {v} (не вышло, попробовать ещё)") } else { format!("Обновить до {v}") },
     keys: "Сочетания клавиш", key_names: ["Пауза", "Показать трюк"], keys_note: "Щёлкните поле и нажмите клавиши. Backspace очищает.", keys_taken: "Это сочетание уже занято. Попробуйте другое.",
     holidays: "Праздники", holidays_note: "Зимой шапка, а в Новый год вечеринка.",
 };
