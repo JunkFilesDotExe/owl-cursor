@@ -45,7 +45,7 @@ Every click goes through the owl to whatever is under it. The owl steps aside fo
 
 About once a day the owl asks GitHub for the number of the newest version. When there is one, it plants a small sign by its icon near the clock. Click the sign to update. If you leave it, the owl takes the sign away and carries a letter for a minute, once a day. The update waits at the top of the icon's menu all the time.
 
-Nothing is installed without your click, and only programs signed with [the owner's key](docs/signing-key.md) are accepted. The request holds nothing about you or your PC. GitHub sees the address it comes from, as with any download. You can switch the whole thing off in the settings; then the owl never uses the network.
+Nothing is installed without your click, and only programs signed with the owner's key are accepted. The request holds nothing about you or your PC. GitHub sees the address it comes from, as with any download. You can switch the whole thing off in the settings; then the owl never uses the network.
 
 If the arrow ever stays hidden, start the owl again and quit it from its menu, or sign out and in.
 

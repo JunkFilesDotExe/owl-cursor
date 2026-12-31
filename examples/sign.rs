@@ -9,8 +9,8 @@ use std::{env::var, fs, io::Cursor, path::Path};
 fn main() -> Result<(), String> {
     let args: Vec<String> = std::env::args().skip(1).collect(); let [version, program] = &args[..] else { return Err("say which version and which program".into()) };
     let v = Version::parse(version).ok_or("that is not a version")?; if v != Version::current() { return Err(format!("this is version {}, not {v}", Version::current())); }
-    if !has_key(KEY) { return Err("assets/update-key.pub holds no key yet. See docs/signing-key.md".into()); }
-    let secret = var("MINISIGN_SECRET_KEY").ok().filter(|s| !s.trim().is_empty()).ok_or("the secret MINISIGN_SECRET_KEY is missing. See docs/signing-key.md")?;
+    if !has_key(KEY) { return Err("assets/update-key.pub holds no key yet".into()); }
+    let secret = var("MINISIGN_SECRET_KEY").ok().filter(|s| !s.trim().is_empty()).ok_or("the secret MINISIGN_SECRET_KEY is missing")?;
     let key = SecretKeyBox::from_string(secret.replace('\r', "").trim()).and_then(|k| k.into_secret_key(Some(var("MINISIGN_PASSWORD").unwrap_or_default()))).map_err(|_| "the key or its password is not right")?;
     let public = PublicKey::from_secret_key(&key).map_err(|_| "that key cannot sign")?;
     let write = |file: &Path, data: &[u8], says: &str| -> Result<String, String> { let s = sign(Some(&public), &key, Cursor::new(data), Some(says), None).map_err(|_| "signing failed")?.to_string(); let mut n = file.as_os_str().to_owned(); n.push(".minisig"); fs::write(n, &s).map_err(|e| e.to_string())?; Ok(s) };
