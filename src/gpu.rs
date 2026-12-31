@@ -18,7 +18,7 @@ struct Frame { size: [f32; 4], hides: [Hide; HIDES] }
 pub struct Gpu {
     pub name: String,
     dev: ID3D11Device, ctx: ID3D11DeviceContext, vs: ID3D11VertexShader, ps: ID3D11PixelShader, layout: ID3D11InputLayout,
-    list: ID3D11Buffer, frame: ID3D11Buffer, over: ID3D11BlendState, most: ID3D11BlendState, raster: ID3D11RasterizerState, clocks: Clocks,
+    list: ID3D11Buffer, frame: ID3D11Buffer, over: ID3D11BlendState, most: ID3D11BlendState, raster: ID3D11RasterizerState, clocks: Clocks, set: bool,
 }
 // Made on one thread and then handed over whole to another; never shared.
 unsafe impl Send for Gpu {}
@@ -63,7 +63,7 @@ impl Gpu {
         let mut raster = None; dev.CreateRasterizerState(&D3D11_RASTERIZER_DESC { FillMode: D3D11_FILL_SOLID, CullMode: D3D11_CULL_NONE, DepthClipEnable: true.into(), ..Default::default() }, Some(&mut raster))?;
         Ok(Gpu {
             name, vs: made(v)?, ps: made(p)?, layout: made(layout)?, list: buffer(ROOM * size_of::<Shape>(), D3D11_BIND_VERTEX_BUFFER)?, frame: buffer(size_of::<Frame>(), D3D11_BIND_CONSTANT_BUFFER)?,
-            over: blend(D3D11_BLEND_INV_SRC_ALPHA, D3D11_BLEND_OP_ADD)?, most: blend(D3D11_BLEND_ONE, D3D11_BLEND_OP_MAX)?, raster: made(raster)?, clocks: Clocks::new(&dev), dev, ctx,
+            over: blend(D3D11_BLEND_INV_SRC_ALPHA, D3D11_BLEND_OP_ADD)?, most: blend(D3D11_BLEND_ONE, D3D11_BLEND_OP_MAX)?, raster: made(raster)?, clocks: Clocks::new(&dev), set: false, dev, ctx,
         })
     }
 
@@ -71,25 +71,30 @@ impl Gpu {
         let mut m = D3D11_MAPPED_SUBRESOURCE::default(); self.ctx.Map(to, 0, D3D11_MAP_WRITE_DISCARD, 0, Some(&mut m))?;
         std::ptr::copy_nonoverlapping(from.as_ptr(), m.pData.cast(), from.len()); self.ctx.Unmap(to, 0); Ok(())
     }
-    unsafe fn draw(&mut self, onto: &ID3D11Texture2D, w: u32, h: u32, s: &Shapes) -> Res<()> {
+    unsafe fn view(&self, of: &ID3D11Texture2D) -> Res<ID3D11RenderTargetView> { let mut v = None; self.dev.CreateRenderTargetView(of, None, Some(&mut v))?; made(v) }
+    /// What stays the same from one frame to the next.
+    unsafe fn set_up(&mut self) {
+        let c = &self.ctx; self.set = true;
+        c.RSSetState(&self.raster); c.IASetInputLayout(&self.layout); c.IASetPrimitiveTopology(D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
+        c.IASetVertexBuffers(0, 1, Some(&Some(self.list.clone())), Some(&(size_of::<Shape>() as u32)), Some(&0));
+        c.VSSetShader(&self.vs, None); c.PSSetShader(&self.ps, None); let b = [Some(self.frame.clone())]; c.VSSetConstantBuffers(0, Some(&b)); c.PSSetConstantBuffers(0, Some(&b));
+    }
+    unsafe fn draw(&mut self, onto: &ID3D11RenderTargetView, w: u32, h: u32, s: &Shapes) -> Res<()> {
         let mut f = Frame { size: [2.0 / w as f32, 2.0 / h as f32, 0.0, 0.0], hides: [Hide::default(); HIDES] };
         for (a, b) in f.hides.iter_mut().zip(&s.hides) { *a = *b; }
         let n = s.list.len().min(ROOM); let shadow = s.shadow.min(n);
         self.write(&self.frame, std::slice::from_ref(&f))?; self.write(&self.list, &s.list[..n])?;
-        let mut view = None; self.dev.CreateRenderTargetView(onto, None, Some(&mut view))?; let view = made(view)?;
+        if !self.set { self.set_up(); }
         let c = &self.ctx; self.clocks.start(c);
-        c.ClearRenderTargetView(&view, &[0.0; 4]); c.OMSetRenderTargets(Some(&[Some(view)]), None);
-        c.RSSetViewports(Some(&[D3D11_VIEWPORT { Width: w as f32, Height: h as f32, MaxDepth: 1.0, ..Default::default() }])); c.RSSetState(&self.raster);
-        c.IASetInputLayout(&self.layout); c.IASetPrimitiveTopology(D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
-        c.IASetVertexBuffers(0, 1, Some(&Some(self.list.clone())), Some(&(size_of::<Shape>() as u32)), Some(&0));
-        c.VSSetShader(&self.vs, None); c.PSSetShader(&self.ps, None); let b = [Some(self.frame.clone())]; c.VSSetConstantBuffers(0, Some(&b)); c.PSSetConstantBuffers(0, Some(&b));
+        c.ClearRenderTargetView(onto, &[0.0; 4]); c.OMSetRenderTargets(Some(&[Some(onto.clone())]), None);
+        c.RSSetViewports(Some(&[D3D11_VIEWPORT { Width: w as f32, Height: h as f32, MaxDepth: 1.0, ..Default::default() }]));
         c.OMSetBlendState(&self.most, None, !0); c.DrawInstanced(6, shadow as u32, 0, 0);
         c.OMSetBlendState(&self.over, None, !0); c.DrawInstanced(6, (n - shadow) as u32, 0, shadow as u32);
-        c.OMSetRenderTargets(None, None); self.clocks.stop(c);
+        self.clocks.stop(c);
         Ok(())
     }
     /// Everything that `Sheet::show` does short of showing it, for measuring.
-    pub fn rehearse(&mut self, w: u32, h: u32, s: &Shapes) -> Res<()> { unsafe { let t = self.texture(w, h, D3D11_USAGE_DEFAULT, D3D11_BIND_RENDER_TARGET.0 as u32, 0)?; self.draw(&t, w, h, s)?; self.ctx.Flush(); Ok(()) } }
+    pub fn rehearse(&mut self, w: u32, h: u32, s: &Shapes) -> Res<()> { unsafe { let t = self.texture(w, h, D3D11_USAGE_DEFAULT, D3D11_BIND_RENDER_TARGET.0 as u32, 0)?; let v = self.view(&t)?; self.draw(&v, w, h, s)?; self.ctx.Flush(); Ok(()) } }
     /// Milliseconds the card itself spent on a recent frame, if it says.
     pub fn busy(&self) -> Option<f32> { self.clocks.last }
 
@@ -99,7 +104,7 @@ impl Gpu {
     /// Draw into memory instead of a window: premultiplied RGBA, row by row.
     pub fn picture(&mut self, w: u32, h: u32, s: &Shapes) -> Res<Vec<u8>> { unsafe {
         let (t, back) = (self.texture(w, h, D3D11_USAGE_DEFAULT, D3D11_BIND_RENDER_TARGET.0 as u32, 0)?, self.texture(w, h, D3D11_USAGE_STAGING, 0, D3D11_CPU_ACCESS_READ.0 as u32)?);
-        self.draw(&t, w, h, s)?; self.ctx.CopyResource(&back, &t);
+        let v = self.view(&t)?; self.draw(&v, w, h, s)?; self.ctx.CopyResource(&back, &t);
         let mut m = D3D11_MAPPED_SUBRESOURCE::default(); self.ctx.Map(&back, 0, D3D11_MAP_READ, 0, Some(&mut m))?;
         let mut out = Vec::with_capacity((w * h * 4) as usize);
         for y in 0..h { let row = std::slice::from_raw_parts((m.pData as *const u8).add((y * m.RowPitch) as usize), w as usize * 4); for p in row.chunks_exact(4) { out.extend([p[2], p[1], p[0], p[3]]); } }
@@ -129,7 +134,7 @@ impl Clocks {
 }
 
 /// A see-through picture on a window. The window needs WS_EX_NOREDIRECTIONBITMAP.
-pub struct Sheet { chain: IDXGISwapChain1, size: (u32, u32), _on: (IDCompositionDevice, IDCompositionTarget, IDCompositionVisual) }
+pub struct Sheet { view: Option<ID3D11RenderTargetView>, chain: IDXGISwapChain1, size: (u32, u32), _on: (IDCompositionDevice, IDCompositionTarget, IDCompositionVisual) }
 impl Sheet {
     /// # Safety
     /// `window` must be a live window of this thread.
@@ -138,11 +143,14 @@ impl Sheet {
         let chain = factory.CreateSwapChainForComposition(&g.dev, &DXGI_SWAP_CHAIN_DESC1 { Width: w, Height: h, Format: DXGI_FORMAT_B8G8R8A8_UNORM, SampleDesc: DXGI_SAMPLE_DESC { Count: 1, Quality: 0 }, BufferUsage: DXGI_USAGE_RENDER_TARGET_OUTPUT, BufferCount: 2, SwapEffect: DXGI_SWAP_EFFECT_FLIP_SEQUENTIAL, AlphaMode: DXGI_ALPHA_MODE_PREMULTIPLIED, Scaling: DXGI_SCALING_STRETCH, ..Default::default() }, None)?;
         let comp: IDCompositionDevice = DCompositionCreateDevice(&dx)?; let target = comp.CreateTargetForHwnd(HWND(window as _), true)?; let visual = comp.CreateVisual()?;
         visual.SetContent(&chain)?; target.SetRoot(&visual)?; comp.Commit()?;
-        Ok(Sheet { chain, size: (w, h), _on: (comp, target, visual) })
+        Ok(Sheet { view: None, chain, size: (w, h), _on: (comp, target, visual) })
     }
     pub fn show(&mut self, g: &mut Gpu, w: u32, h: u32, s: &Shapes) -> Res<()> { unsafe {
-        if (w, h) != self.size { self.chain.ResizeBuffers(0, w, h, DXGI_FORMAT_UNKNOWN, DXGI_SWAP_CHAIN_FLAG(0))?; self.size = (w, h); }
-        let back: ID3D11Texture2D = self.chain.GetBuffer(0)?; g.draw(&back, w, h, s)?; drop(back);
+        // Buffers can only change size once nothing points at them.
+        if (w, h) != self.size { self.view = None; g.ctx.OMSetRenderTargets(None, None); self.chain.ResizeBuffers(0, w, h, DXGI_FORMAT_UNKNOWN, DXGI_SWAP_CHAIN_FLAG(0))?; self.size = (w, h); }
+        // The first buffer is always the one to draw on, whichever is on the screen.
+        if self.view.is_none() { let back: ID3D11Texture2D = self.chain.GetBuffer(0)?; self.view = Some(g.view(&back)?); }
+        g.draw(self.view.as_ref().unwrap(), w, h, s)?;
         self.chain.Present(0, DXGI_PRESENT(0)).ok()
     } }
 }
