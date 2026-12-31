@@ -3,6 +3,7 @@ name = "owl-cursor"
 version = "1.4.0"
 edition = "2021"
 description = "A little owl that lives on your mouse pointer"
+license-file = "LICENSE"
 
 [lib]
 name = "owl"

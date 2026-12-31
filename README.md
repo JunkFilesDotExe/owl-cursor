@@ -65,3 +65,7 @@ The desktop test moves the real mouse for half a minute. On Linux, `docs/make-de
 ## Thanks
 
 The idea comes from Cat Cursor by @bitan_builds. The owl, its skeleton and the code are original.
+
+## Licence
+
+Source-available under [MIT + NO CLAUDE (MITNC-1.0)](LICENSE). The libraries it uses keep their own licences.
