@@ -29,7 +29,7 @@ pub fn wait_for_the_old_one() -> bool {
     if let Some(pid) = a.next().and_then(|p| p.parse::<u32>().ok()) { unsafe { let h = OpenProcess(PROCESS_SYNCHRONIZE, 0, pid); if !h.is_null() { WaitForSingleObject(h, 15000); CloseHandle(h); } } }
     true
 }
-fn now() -> u64 { SystemTime::now().duration_since(SystemTime::UNIX_EPOCH).map_or(0, |d| d.as_secs()) }
+pub fn now() -> u64 { SystemTime::now().duration_since(SystemTime::UNIX_EPOCH).map_or(0, |d| d.as_secs()) }
 
 pub fn run(host: isize, asks: Receiver<Tell>, mut wanted: bool, mut last: u64) {
     let say = |h: Heard| { NEWS.lock().unwrap_or_else(|e| e.into_inner()).push(h); unsafe { PostMessageW(host as HWND, WM_NEWS, 0, 0); } };

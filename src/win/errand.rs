@@ -1,14 +1,17 @@
 //! The owl's errand when there is a new version: carry a sign to the tray icon, plant it, come back; and if nobody
-//! takes any notice, fetch it again and keep the news as a letter in its beak.
-use super::{arrow, lang, scout, sign::*, updater::*, App};
+//! takes any notice, fetch it again and carry the news as a letter in its beak, for a minute once a day.
+use super::{arrow, lang, scout, sign::*, updater::{self, *}, App};
 use owl::{update::Version, Input, Trick, rig::SIZE as BODY_SIZE};
 use std::time::{Duration, Instant};
 use windows_sys::Win32::UI::WindowsAndMessaging::PostQuitMessage;
 
 /// How long the sign stands, in seconds during which somebody is there to see it.
 const STANDS: f32 = if cfg!(feature = "test-updates") { 5.0 } else if cfg!(feature = "pretend-update") { 20.0 } else { 75.0 };
+/// How long the owl carries the letter, counted the same way, and how long after that it leaves it away.
+const CARRIES: f32 = if cfg!(feature = "test-updates") { 5.0 } else if cfg!(feature = "pretend-update") { 20.0 } else { 60.0 };
+const APART: u64 = if cfg!(feature = "test-updates") { 15 } else if cfg!(feature = "pretend-update") { 60 } else { 24 * 3600 };
 #[derive(Clone, Copy, PartialEq, Debug)]
-pub enum Stage { Waiting(Instant), Going(Instant), Planting(Instant), Standing(f32), Fetching(Instant), Lifting(Instant), Letter, Working, Failed(Instant) }
+pub enum Stage { Waiting(Instant), Going(Instant), Planting(Instant), Standing(f32), Fetching(Instant), Lifting(Instant), Letter(f32), Resting, Working, Failed(Instant) }
 pub struct News { pub version: Version, pub stage: Stage, pub failed: bool, sign: Option<Sign>, near: Option<Instant> }
 
 impl App {
@@ -33,13 +36,13 @@ impl App {
             Heard::Checked(when) => { self.set.update_checked = when; self.save(); }
             Heard::Found(v) => { let seen = self.set.update_shown == Some(v); self.new_version(v, seen); if !cfg!(feature = "pretend-update") { self.set.update_found = Some(v); self.save(); } }
             Heard::Installed => { self.hide_sign(); PostQuitMessage(0); return; }
-            Heard::Failed => if let Some(n) = &mut self.news { n.failed = true; n.stage = if n.sign.is_some() { Stage::Failed(Instant::now()) } else { self.owl.play(Trick::Ruffle); Stage::Letter }; },
+            Heard::Failed => if let Some(n) = &mut self.news { n.failed = true; n.stage = if n.sign.is_some() { Stage::Failed(Instant::now()) } else { self.owl.play(Trick::Ruffle); Stage::Resting }; },
         } }
     }
-    /// `seen`: the sign for this version has stood already, so only the letter is left.
+    /// `seen`: the sign for this version has stood already, so only the letter is left, when its time comes.
     pub fn new_version(&mut self, v: Version, seen: bool) {
         if self.news.as_ref().is_some_and(|n| n.version >= v || n.stage == Stage::Working) { return; }
-        self.news = Some(News { version: v, stage: if seen { Stage::Letter } else { Stage::Waiting(Instant::now()) }, failed: false, sign: None, near: None });
+        self.news = Some(News { version: v, stage: if seen { Stage::Resting } else { Stage::Waiting(Instant::now()) }, failed: false, sign: None, near: None });
     }
     pub fn install_update(&mut self) {
         let Some(n) = &mut self.news else { return }; if n.stage == Stage::Working { return; }
@@ -50,10 +53,10 @@ impl App {
 
     /// Before the owl moves: on an errand it has somewhere else to be than at the pointer.
     pub unsafe fn plan_errand(&mut self, now: Instant, dt: Duration, i: Input) -> Input {
-        let (inst, k, set_shown) = (self.inst, i.unit, self.set.update_shown); let busy = self.held.contains(&true) || now - self.last_key < Duration::from_secs(2); let there = self.idle_for() < 20.0;
+        let (inst, k, kept) = (self.inst, i.unit, (self.set.update_shown, self.set.update_letter)); let busy = self.held.contains(&true) || now - self.last_key < Duration::from_secs(2); let there = self.idle_for() < 20.0;
         let owl_at = (self.owl.x, self.owl.y); let tall = 108.0 * k * self.owl.rig.x[BODY_SIZE];
-        let w = lang::resolve(self.set.lang).words(); let Some(n) = &mut self.news else { return i }; let _ = set_shown;
-        let mut letter = n.stage == Stage::Letter || (n.stage == Stage::Working && n.sign.is_none());
+        let w = lang::resolve(self.set.lang).words(); let Some(n) = &mut self.news else { return i };
+        let mut letter = matches!(n.stage, Stage::Letter(_)) || (n.stage == Stage::Working && n.sign.is_none());
         let hot = n.sign.as_ref().is_some_and(|s| s.hot); let plain = i;
         let target = |n: &News| n.sign.as_ref().map(|s| (s.place.x, s.place.y));
         let arrived = |n: &mut News, since: Instant| { let (x, y) = target(n).unwrap_or(owl_at); if (owl_at.0 - x).hypot(owl_at.1 - y) > 2.0 { n.near = None; } else if n.near.is_none() { n.near = Some(now); }
@@ -65,7 +68,7 @@ impl App {
                 if let Some(at) = scout::whereabouts() {
                     let says = (w.is_here)(&n.version.to_string());
                     n.sign = Sign::new(inst, at, &[&says, w.update, w.updating, w.update_failed], tall);
-                    n.stage = if n.sign.is_some() { Stage::Going(now) } else { Stage::Letter };
+                    n.stage = if n.sign.is_some() { Stage::Going(now) } else { Stage::Resting };
                 }
             }
             Stage::Going(since) => if arrived(n, since) { n.near = None; n.stage = Stage::Planting(now); self.owl.play(Trick::Hoot); },
@@ -75,13 +78,16 @@ impl App {
                 if left <= 0.0 && !busy { n.stage = Stage::Fetching(now); self.set.update_shown = Some(n.version); }
             }
             Stage::Fetching(since) => if arrived(n, since) { n.near = None; n.stage = Stage::Lifting(now); },
-            Stage::Lifting(since) => if now - since > Duration::from_millis(500) { n.sign = None; n.stage = Stage::Letter; letter = true; self.owl.play(Trick::Flap); },
+            Stage::Lifting(since) => if now - since > Duration::from_millis(500) { n.sign = None; n.stage = Stage::Letter(CARRIES); self.set.update_letter = updater::now(); letter = true; self.owl.play(Trick::Flap); },
             Stage::Failed(since) => if now - since > Duration::from_secs(4) { n.stage = Stage::Standing(STANDS); },
-            Stage::Letter | Stage::Working => {}
+            Stage::Letter(left) => if there { n.stage = if left > 0.0 { Stage::Letter(left - dt.as_secs_f32().min(0.5)) } else { Stage::Resting }; },
+            // A clock that was set back must not keep the letter away for longer.
+            Stage::Resting => if there && !busy && !self.owl.asleep() && updater::now().abs_diff(self.set.update_letter) >= APART { n.stage = Stage::Letter(CARRIES); self.set.update_letter = updater::now(); self.owl.play(Trick::Ruffle); },
+            Stage::Working => {}
         }
         self.owl.mail = letter;
         let there = target(n); let away = self.flying() || self.perching();
-        if self.set.update_shown != set_shown && !cfg!(feature = "pretend-update") { self.save(); }
+        if (self.set.update_shown, self.set.update_letter) != kept && !cfg!(feature = "pretend-update") { self.save(); }
         // It waits for the real arrow to be back before it leaves.
         match there { Some((x, y)) if away && !arrow::hidden() => Input { x, y, unit: i.unit, hour: i.hour, room_top: super::ROOMY, room_left: super::ROOMY, room_right: super::ROOMY, ..Default::default() }, _ => plain }
     }
