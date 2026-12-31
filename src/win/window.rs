@@ -107,6 +107,8 @@ impl App {
         self.panel = Some(Panel { hwnd, dpi, fonts: [null_mut(); 2], look: (0.0, 0.0), born: Instant::now(), focus: null_mut(), pix, dc: CreateCompatibleDC(null_mut()), bmp: null_mut(), bits: null_mut(), pose: REST, drawn: None, on_card: false, list: Default::default() });
         self.fill_panel();
         SetTimer(hwnd, 1, 33, None); ShowWindow(hwnd, SW_SHOW); SetForegroundWindow(hwnd);
+        // After an update Windows does not let it come to the front. This puts it above the others all the same.
+        if GetForegroundWindow() != hwnd { for z in [HWND_TOPMOST, HWND_NOTOPMOST] { SetWindowPos(hwnd, z, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE); } }
     }
 
     /// Put the controls in: when it opens, and again when the language or the scaling changes.

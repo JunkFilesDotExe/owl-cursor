@@ -97,12 +97,19 @@ fn an_installed_owl_stays_listed() {
     use windows_sys::Win32::System::Registry::*; const LIST: &str = r"Software\Microsoft\Windows\CurrentVersion\Uninstall\OwlCursor";
     let read = |n: &str| { let mut b = [0u16; 1024]; let mut s = 2048; unsafe { (RegGetValueW(HKEY_CURRENT_USER, wide(LIST).as_ptr(), wide(n).as_ptr(), RRF_RT_REG_SZ, null_mut(), b.as_mut_ptr().cast(), &mut s) == 0).then(|| String::from_utf16_lossy(&b[..s as usize / 2 - 1])) } };
     let _desk = DESK.lock().unwrap_or_else(|e| e.into_inner()); if read("InstallLocation").is_some() { println!("an owl is installed here: not touching that"); return; }
-    let mut h = Home::new("listed", ""); h.exe = h.dir.join(r"Programs\Owl Cursor\owl-cursor.exe"); fs::create_dir_all(h.exe.parent().unwrap()).unwrap(); fs::copy(env!("CARGO_BIN_EXE_owl-cursor"), &h.exe).unwrap();
+    let mut h = Home::new("listed", "plain_settings=no\r\n"); h.exe = h.dir.join(r"Programs\Owl Cursor\owl-cursor.exe"); fs::create_dir_all(h.exe.parent().unwrap()).unwrap(); fs::copy(env!("CARGO_BIN_EXE_owl-cursor"), &h.exe).unwrap();
     let mut new = fs::read(&h.exe).unwrap(); new.extend(b"a newer owl"); h.site.put("download/v9.8.7/owl-cursor.exe", new.clone()); h.site.put("download/v9.8.7/owl-cursor.exe.minisig", h.sign(&new, "owl-cursor 9.8.7"));
     let mut owl = h.start(); let pid = owl.id(); let p = sign_planted(&h); wait_for("the list", 5000, || read("DisplayVersion").as_deref() == Some(env!("CARGO_PKG_VERSION"))); let old = wide("0.0.1"); unsafe { RegSetKeyValueW(HKEY_CURRENT_USER, wide(LIST).as_ptr(), wide("DisplayVersion").as_ptr(), REG_SZ, old.as_ptr().cast(), 12); }
     nap(1800); go(p.0, p.1 + 2); nap(500); mouse(MOUSEEVENTF_LEFTDOWN, 0, 0); nap(40); mouse(MOUSEEVENTF_LEFTUP, 0, 0);
     wait_for("the old program to end", 15000, || owl.try_wait().unwrap().is_some()); wait_for("the new program", 10000, || !find("OwlCursorHost").is_null() && owner_of(find("OwlCursorHost")) != pid); assert_eq!(fs::read(&h.exe).unwrap(), new);
     wait_for("the list to say the version that runs", 8000, || read("DisplayVersion").as_deref() == Some(env!("CARGO_PKG_VERSION"))); assert!(read("UninstallString").is_some_and(|u| u.contains(r"Programs\Owl Cursor\owl-cursor.exe")));
+    // This owl was started by another one, and nobody has clicked anything of it. Windows would keep its window behind the others.
+    for busy in [false, true] {
+        if busy { let mut r = RECT { left: 0, top: 0, right: 0, bottom: 0 }; unsafe { GetWindowRect(GetDesktopWindow(), &mut r); } go(r.right * 7 / 10, r.bottom / 2); mouse(MOUSEEVENTF_LEFTDOWN, 0, 0); nap(40); mouse(MOUSEEVENTF_LEFTUP, 0, 0); nap(200); }
+        unsafe { PostMessageW(find("OwlCursorHost"), WM_APP + 2, 0, 0); } wait_for("the settings", 20000, || shown("OwlCursorPage")); nap(700); shoot(if busy { "9-in-front-busy" } else { "9-in-front" }); let page = find("OwlCursorPage");
+        let mut r = RECT { left: 0, top: 0, right: 0, bottom: 0 }; unsafe { GetWindowRect(page, &mut r); } let seen = [(4, 2), (2, 4), (4, 6), (6, 4)].iter().filter(|(x, y)| unsafe { GetAncestor(WindowFromPoint(POINT { x: r.left + (r.right - r.left) * x / 8, y: r.top + (r.bottom - r.top) * y / 8 }), GA_ROOT) } == page).count();
+        println!("the settings after an update, somebody busy elsewhere {busy}: {seen} of 4 places in sight"); assert_eq!(seen, 4); unsafe { PostMessageW(page, WM_CLOSE, 0, 0); } wait_for("them to go", 10000, || find("OwlCursorPage").is_null()); nap(500);
+    }
     quit(); unsafe { RegDeleteTreeW(HKEY_CURRENT_USER, wide(LIST).as_ptr()); } let _ = fs::remove_dir_all(&h.dir);
 }
 #[test]
