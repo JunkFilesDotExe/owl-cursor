@@ -11,5 +11,5 @@ jobs:
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
-      - run: cargo test --release --locked --test windows probe -- --nocapture
+      - run: cargo test --release --locked --test windows -- --nocapture --test-threads=1 probe graphics_card_and_back
         env: { RUSTFLAGS: "-C target-feature=+crt-static" }

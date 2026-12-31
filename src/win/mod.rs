@@ -50,6 +50,8 @@ struct App {
     card: card::Card, meter: card::Meter, hidden_since: Option<Instant>,
     panel: Option<window::Panel>, keys_taken: [bool; 2],
     away: bool, taskbar_created: u32, in_tick: bool, last_pointer: (f32, f32),
+    /// The frame that is on the screen: who drew it, when, and what it shows.
+    drawn: Option<(bool, Instant, Look)>,
 }
 
 // Window procedures have no other way to reach the state. Everything runs on one thread.
@@ -94,7 +96,7 @@ pub fn main() {
             heard: Default::default(), held: [false; 3], last_raw_click: now,
             cursors: [(cur(IDC_ARROW), CursorKind::Arrow), (cur(IDC_HAND), CursorKind::Hand), (cur(IDC_IBEAM), CursorKind::Text), (cur(IDC_WAIT), CursorKind::Busy), (cur(IDC_APPSTARTING), CursorKind::Busy)],
             cursor_gone: None, dpi: 0.0, menu: false, last: now, next_look: now, last_input: 0, maybe_key: false, last_key: now, card: card::Card::new(), meter: card::Meter::new(), hidden_since: None, panel: None, keys_taken: [false; 2], away: false,
-            taskbar_created: RegisterWindowMessageW(wide("TaskbarCreated").as_ptr()), in_tick: false, last_pointer: (0., 0.),
+            taskbar_created: RegisterWindowMessageW(wide("TaskbarCreated").as_ptr()), in_tick: false, last_pointer: (0., 0.), drawn: None,
         });
         APP = &mut *boxed;
         let a = &mut *APP;
@@ -131,9 +133,12 @@ pub fn main() {
             let idle = if a.away || a.paused { 250 } else if a.owl.asleep() { 60 } else if a.owl.calm() && a.yarn_still() && !a.set.fast { 33 } else { 0 };
             let moving = idle == 0;
             if moving != ANIMATING.swap(moving, Relaxed) && moving { pacer.thread().unpark(); }
+            // A gaming mouse sends a thousand messages a second or more. Waking up for each costs more than drawing the
+            // owl, so they wait for the next frame. Only an owl that is resting with its eyes open wakes for them.
+            let news = if moving || a.away || a.paused { QS_ALLINPUT & !QS_RAWINPUT } else { QS_ALLINPUT };
             // If the screen stops refreshing (locked, asleep), the time limit keeps things going.
-            let tw = probe::now(); let woke = if moving { MsgWaitForMultipleObjectsEx(1, &next_frame, 40, QS_ALLINPUT, MWMO_INPUTAVAILABLE) } else { MsgWaitForMultipleObjectsEx(0, null(), idle, QS_ALLINPUT, MWMO_INPUTAVAILABLE) };
-            let _ = tw; probe::add(14, probe::now()); let mut n = 0; let t0 = probe::now();
+            let woke = if moving { MsgWaitForMultipleObjectsEx(1, &next_frame, 40, news, MWMO_INPUTAVAILABLE) } else { MsgWaitForMultipleObjectsEx(0, null(), idle, news, MWMO_INPUTAVAILABLE) };
+            let t0 = probe::now(); a.raw_all(); let mut n = 0;
             while n < 500 && PeekMessageW(&mut msg, null_mut(), 0, 0, PM_REMOVE) != 0 {
                 if msg.message == WM_QUIT { break 'run; }
                 if app().and_then(|a| a.panel.as_ref()).is_some_and(|p| IsDialogMessageW(p.hwnd, &msg) != 0) { n += 1; continue; } // Tab, Esc
@@ -185,7 +190,20 @@ impl App {
         let mut r: RAWINPUT = std::mem::zeroed();
         let mut n = size_of::<RAWINPUT>() as u32;
         let got = GetRawInputData(h, RID_INPUT, (&raw mut r).cast(), &mut n, size_of::<RAWINPUTHEADER>() as u32);
-        if got == u32::MAX || got == 0 || r.header.dwType != RIM_TYPEMOUSE { return; }
+        if got != u32::MAX && got != 0 { self.hear(&r); }
+    }
+    /// All the mouse messages that are waiting, in one go.
+    unsafe fn raw_all(&mut self) {
+        let mut room = [0u64; 1024];
+        loop {
+            let mut n = size_of_val(&room) as u32; let got = GetRawInputBuffer(room.as_mut_ptr().cast(), &mut n, size_of::<RAWINPUTHEADER>() as u32);
+            if got == u32::MAX || got == 0 { return; }
+            let mut p = room.as_ptr().cast::<RAWINPUT>();
+            for _ in 0..got { self.hear(&*p); p = p.byte_add(((*p).header.dwSize as usize + 7) & !7); }
+        }
+    }
+    unsafe fn hear(&mut self, r: &RAWINPUT) {
+        if r.header.dwType != RIM_TYPEMOUSE { return; }
         self.heard.mouse = true;
         let b = r.data.mouse.Anonymous.Anonymous;
         let f = b.usButtonFlags as u32;
@@ -213,7 +231,7 @@ impl App {
         if visible { self.cursor_gone = None; } else if self.cursor_gone.is_none() { self.cursor_gone = Some(now); }
         let away = !seen || scout::FULL_SCREEN.load(Relaxed) || self.cursor_gone.is_some_and(|t| now - t > Duration::from_millis(900));
         if self.paused || away {
-            self.away = away;
+            self.away = away; self.drawn = None;
             self.layer.hide(); self.card.hide(); if let Some(y) = &mut self.yarn { y.layer.hide(); }
             scout::HIDE_ARROW.store(false, Relaxed); self.heard = Default::default();
             // Out of sight for a while: give the graphics card back.
@@ -292,11 +310,17 @@ impl App {
         let (ox, oy) = (self.owl.x - wx, self.owl.y - wy); // keeps sub-pixel motion smooth
         let size = self.owl.rig.x[BODY_SIZE]; let ks = k * size;
         let spot = (hidden && matches!(kind, CursorKind::Arrow | CursorKind::Hand | CursorKind::Busy)).then_some(((px - self.owl.x) / ks, -(py - self.owl.y) / ks, self.dpi));
-        if !self.set.card { if self.card.state != card::State::Off { self.card.stop(); } }
-        else if self.card.ready(mon as isize, self.inst, (w, h)) {
+        if !self.set.card && self.card.state != card::State::Off { self.card.stop(); }
+        let on_card = self.set.card && self.card.ready(mon as isize, self.inst, (w, h));
+        // A frame that would look just like the one on the screen is not worth drawing. Now and then draw it anyway.
+        let look = Look { pose: *self.owl.pose(), at: (self.owl.x, self.owl.y), k: ks, theme: THEMES[self.set.theme].1, marker: spot, bits: !self.owl.bits.is_empty() };
+        if self.drawn.as_ref().is_some_and(|(card, when, d)| *card == on_card && now - *when < Duration::from_millis(250) && d.same(&look)) { return; }
+        self.drawn = Some((on_card, now, look));
+        if on_card {
             list_owl(&mut self.card.list, (w, h), (ox, oy, ks), self.owl.pose(), THEMES[self.set.theme].1, &self.owl.bits, spot);
             lap(6);
-            if self.card.present(wx as i32, wy as i32, w, h) { self.layer.hide(); return; }
+            if self.card.present(wx as i32, wy as i32, w, h, self.panel.is_some()) { self.layer.hide(); return; }
+            self.drawn = None;
         }
         if !self.layer.begin(w, h) { return; }
         let mut cv = Canvas { px: &mut self.layer.pix, ox, oy, k: ks, alpha: 1.0 };
@@ -306,7 +330,7 @@ impl App {
         if shown { self.last_failed = None; }
         else if self.last_failed.is_none_or(|t| now - t > Duration::from_secs(1)) {
             // Windows refused the picture. Start again with a fresh window rather than leave a broken one up.
-            self.last_failed = Some(now);
+            self.last_failed = Some(now); self.drawn = None;
             if let Some(l) = Layer::new(wide("OwlCursorLayer").as_ptr(), wide("Owl Cursor").as_ptr(), self.inst) { self.layer = l; }
         }
     }
