@@ -57,6 +57,12 @@ impl Home {
     fn files(&self) -> Vec<String> { let mut v: Vec<_> = fs::read_dir(&self.dir).unwrap().map(|f| f.unwrap().file_name().into_string().unwrap()).filter(|n| n.contains(".exe")).collect(); v.sort(); v }
 }
 fn quit() { unsafe { PostMessageW(find("OwlCursorHost"), WM_CLOSE, 0, 0); } wait_for("the owl to quit", 5000, || find("OwlCursorHost").is_null()); }
+/// How many pixels round the owl have the envelope's colour.
+fn paper() -> usize { unsafe {
+    let (l, t, r, b) = rect("OwlCursorLayer"); let (w, h) = (r - l, b - t); let scr = GetDC(null_mut()); let dc = CreateCompatibleDC(scr); let mut bi: BITMAPINFO = std::mem::zeroed(); bi.bmiHeader = BITMAPINFOHEADER { biSize: size_of::<BITMAPINFOHEADER>() as u32, biWidth: w, biHeight: -h, biPlanes: 1, biBitCount: 32, ..std::mem::zeroed() };
+    let mut bits = null_mut(); let m = CreateDIBSection(scr, &bi, DIB_RGB_COLORS, &mut bits, null_mut(), 0); SelectObject(dc, m as _); BitBlt(dc, 0, 0, w, h, scr, l, t, SRCCOPY); GdiFlush();
+    let n = std::slice::from_raw_parts(bits as *const u32, (w * h) as usize).iter().filter(|p| **p & 0xffffff == 0xfff4d9).count(); DeleteDC(dc); DeleteObject(m as _); ReleaseDC(null_mut(), scr); n
+} }
 /// What the tray menu says at the top.
 fn menu_top() -> String { if is_wine() { return "Update to 9.8.7".into(); } unsafe { // Wine has no menus across programs
     PostMessageW(find("OwlCursorHost"), WM_APP + 1, 0, WM_RBUTTONUP as isize); let mut m = null_mut(); wait_for("the tray menu", 3000, || { m = find("#32768"); !m.is_null() && IsWindowVisible(m) != 0 }); nap(200);
@@ -89,10 +95,14 @@ fn click_to_update() {
 fn ignored_it_becomes_a_letter() {
     let _desk = DESK.lock().unwrap_or_else(|e| e.into_inner()); let h = Home::new("letter", if is_wine() { "" } else { "hide_arrow=yes\r\n" }); // then the arrow has to come back for the flight
     let mut owl = h.start(); let _ = sign_planted(&h);
-    let mut n = 0; wait_for("the sign to be taken away", 30000, || { n += 1; fidget(n); !shown("OwlCursorSign") }); for n in 0..60 { fidget(n); nap(50); } nap(1500); shoot("9-letter");
-    assert_eq!(menu_top(), "Update to 9.8.7"); assert!(h.settings().contains("update_shown=9.8.7") && h.settings().contains("update_found=9.8.7"));
-    // After a restart the letter is still there, and the sign does not come a second time.
-    quit(); let _ = owl.wait(); let mut owl = h.start(); wait_for("the owl", 8000, || shown("OwlCursorLayer")); for n in 0..120 { fidget(n); nap(50); assert!(!shown("OwlCursorSign"), "a second sign"); } assert_eq!(menu_top(), "Update to 9.8.7");
+    let mut n = 0; wait_for("the sign to be taken away", 30000, || { n += 1; fidget(n); !shown("OwlCursorSign") }); for n in 0..60 { fidget(n); nap(50); } nap(1000); shoot("9-letter");
+    assert!(paper() > 30, "no letter"); assert_eq!(menu_top(), "Update to 9.8.7"); assert!(h.settings().contains("update_shown=9.8.7") && h.settings().contains("update_found=9.8.7") && !h.settings().contains("update_letter=0"));
+    // It puts the letter away, the menu keeps the news, and "a day" later the letter comes out once more.
+    wait_for("the letter to be put away", 9000, || { n += 1; fidget(n); paper() == 0 }); shoot("9-put-away"); assert_eq!(menu_top(), "Update to 9.8.7");
+    wait_for("the letter to come out again", 20000, || { n += 1; fidget(n); paper() > 30 }); let saved = h.settings();
+    // After a restart it stays away for the rest of the day, and the sign does not come a second time.
+    quit(); let _ = owl.wait(); let mut owl = h.start(); wait_for("the owl", 8000, || shown("OwlCursorLayer")); for n in 0..100 { fidget(n); nap(50); assert!(!shown("OwlCursorSign"), "a second sign"); if n % 10 == 0 { assert_eq!(paper(), 0, "a second letter on the same day"); } } assert_eq!(menu_top(), "Update to 9.8.7"); assert_eq!(h.settings(), saved);
+    wait_for("the letter on the next day", 25000, || { n += 1; fidget(n); paper() > 30 });
     assert_eq!(h.site.asked.lock().unwrap().len(), 2, "asked again on the same day"); quit(); let _ = owl.wait(); let _ = fs::remove_dir_all(&h.dir);
 }
 #[test]
