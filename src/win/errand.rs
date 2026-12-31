@@ -23,9 +23,9 @@ impl App {
     fn perching(&self) -> bool { self.news.as_ref().is_some_and(|n| n.sign.as_ref().is_some_and(|s| s.hot)) }
     pub fn hide_sign(&mut self) { if let Some(s) = self.sign() { s.hide(); } }
     /// A full-screen program or a pause came in between: start that part of the errand again afterwards.
-    pub fn interrupt_errand(&mut self) {
+    pub fn interrupt_errand(&mut self, from_the_start: bool) {
         self.hide_sign(); let Some(n) = &mut self.news else { return }; n.near = None;
-        match n.stage { Stage::Going(_) | Stage::Planting(_) | Stage::Waiting(_) => { n.sign = None; n.stage = Stage::Waiting(Instant::now()); } Stage::Fetching(_) | Stage::Lifting(_) => n.stage = Stage::Standing(3.0), _ => {} }
+        match n.stage { Stage::Going(_) | Stage::Planting(_) | Stage::Waiting(_) => { n.sign = None; n.stage = Stage::Waiting(Instant::now()); } Stage::Standing(_) | Stage::Failed(_) | Stage::Fetching(_) | Stage::Lifting(_) if from_the_start => { n.sign = None; n.stage = Stage::Waiting(Instant::now()); } Stage::Fetching(_) | Stage::Lifting(_) => n.stage = Stage::Standing(3.0), _ => {} }
     }
     /// The screens were rearranged: the sign may stand in the wrong place now.
     pub fn replant(&mut self) { if let Some(n) = &mut self.news { if n.sign.is_some() && n.stage != Stage::Working { n.sign = None; n.near = None; n.stage = Stage::Waiting(Instant::now()); } } }
@@ -33,8 +33,12 @@ impl App {
     /// What the updater's thread has to say.
     pub unsafe fn hear_news(&mut self) {
         for h in news() { match h {
-            Heard::Checked(when) => { self.set.update_checked = when; self.save(); }
-            Heard::Found(v) => { let seen = self.set.update_shown == Some(v); self.new_version(v, seen); if !cfg!(feature = "pretend-update") { self.set.update_found = Some(v); self.save(); } }
+            Heard::Checked(when) => { self.set.update_checked = when; self.save(); if self.asked == Some(Answer::Asking) { self.asked = Some(Answer::Newest); self.show_answer(); } }
+            Heard::Silence => { self.asked = Some(Answer::Silence); self.show_answer(); }
+            Heard::Found(v) => {
+                // Whoever asks by hand gets the sign again, even if it has stood before.
+                let by_hand = matches!(self.asked, Some(Answer::Asking | Answer::Newest)); if by_hand { self.asked = Some(Answer::Newer(v)); self.show_answer(); if self.news.as_ref().is_some_and(|n| matches!(n.stage, Stage::Resting | Stage::Letter(_))) { self.news = None; } }
+                let seen = self.set.update_shown == Some(v) && !by_hand; self.new_version(v, seen); if !cfg!(feature = "pretend-update") { self.set.update_found = Some(v); self.save(); } }
             Heard::Installed => { self.hide_sign(); PostQuitMessage(0); return; }
             Heard::Failed => if let Some(n) = &mut self.news { n.failed = true; n.stage = if n.sign.is_some() { Stage::Failed(Instant::now()) } else { self.owl.play(Trick::Ruffle); Stage::Resting }; },
         } }
@@ -53,7 +57,7 @@ impl App {
 
     /// Before the owl moves: on an errand it has somewhere else to be than at the pointer.
     pub unsafe fn plan_errand(&mut self, now: Instant, dt: Duration, i: Input) -> Input {
-        let (inst, k, kept) = (self.inst, i.unit, (self.set.update_shown, self.set.update_letter)); let busy = self.held.contains(&true) || now - self.last_key < Duration::from_secs(2); let watching = scout::WATCHING.load(Relaxed); let there = self.idle_for() < 20.0 && !watching; if watching { self.interrupt_errand(); }
+        let (inst, k, kept) = (self.inst, i.unit, (self.set.update_shown, self.set.update_letter)); let busy = self.held.contains(&true) || now - self.last_key < Duration::from_secs(2); let party = self.party_is_on(); let elsewhere = party || scout::WATCHING.load(Relaxed); let there = self.idle_for() < 20.0 && !elsewhere; if elsewhere { self.interrupt_errand(party); }
         let owl_at = (self.owl.x, self.owl.y); let tall = 108.0 * k * self.owl.rig.x[BODY_SIZE];
         let w = lang::resolve(self.set.lang).words(); let Some(n) = &mut self.news else { return i };
         let mut letter = matches!(n.stage, Stage::Letter(_)) || (n.stage == Stage::Working && n.sign.is_none());
@@ -85,7 +89,7 @@ impl App {
             Stage::Resting => if there && !busy && !self.owl.asleep() && updater::now().abs_diff(self.set.update_letter) >= APART { n.stage = Stage::Letter(CARRIES); self.set.update_letter = updater::now(); self.owl.play(Trick::Ruffle); },
             Stage::Working => {}
         }
-        self.owl.mail = letter;
+        self.owl.mail = letter && !party; // it needs its beak for the horn
         let there = target(n); let away = self.flying() || self.perching();
         if (self.set.update_shown, self.set.update_letter) != kept && !cfg!(feature = "pretend-update") { self.save(); }
         // It waits for the real arrow to be back before it leaves.
@@ -93,9 +97,10 @@ impl App {
     }
     /// After the owl has moved: the sign hangs from its feet, or stands where it was planted.
     pub unsafe fn move_sign(&mut self) {
+        let party = self.party_is_on();
         let (x, y) = (self.owl.x, self.owl.y); let w = lang::resolve(self.set.lang).words(); let hidden = arrow::hidden();
         let owl = self.card.window().unwrap_or(self.layer.hwnd); let Some(n) = &mut self.news else { return }; let stage = n.stage; let says = (w.is_here)(&n.version.to_string()); let Some(s) = &mut n.sign else { return }; let at = s.place;
-        if scout::WATCHING.load(Relaxed) { s.hide(); return; } // a film goes first
+        if scout::WATCHING.load(Relaxed) || party { s.hide(); return; } // a film goes first, and so does New Year
         match stage {
             Stage::Going(_) => if !hidden { s.show(owl, x, y, &says, false) },
             Stage::Working => s.show(owl, at.x, at.y, w.updating, true), Stage::Failed(_) => s.show(owl, at.x, at.y, w.update_failed, false),
