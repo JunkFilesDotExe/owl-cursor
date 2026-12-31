@@ -34,7 +34,7 @@ const EN: Words = Words {
     update_to: |v, failed| if failed { format!("Update to {v} (didn't work, try again)") } else { format!("Update to {v}") },
     keys: "Shortcuts", key_names: ["Pause or wake", "Do a trick"], keys_note: "Click a box and press the keys. Backspace clears it.", keys_taken: "That shortcut is already in use. Try a different one.",
     #[cfg(feature = "try-out")] again: "Show the introduction again",
-    home: "I live here!", home_hot: "Settings", install: "Install…", leave: "Remove the owl from this PC?", leave_settings: "Delete my settings too", leave_yes: "Remove", leave_no: "Keep it",
+    home: "I live here!", home_hot: "Settings", install: "Install", leave: "Remove the owl from this PC?", leave_settings: "Delete my settings too", leave_yes: "Remove", leave_no: "Keep it",
     holidays: "Holidays", holidays_note: "A hat in winter, and a party at New Year.",
 };
 const RU: Words = Words {
@@ -48,7 +48,7 @@ const RU: Words = Words {
     update_to: |v, failed| if failed { format!("Обновить до {v} (не вышло, попробовать ещё)") } else { format!("Обновить до {v}") },
     keys: "Сочетания клавиш", key_names: ["Пауза", "Показать трюк"], keys_note: "Щёлкните поле и нажмите клавиши. Backspace очищает.", keys_taken: "Это сочетание уже занято. Попробуйте другое.",
     #[cfg(feature = "try-out")] again: "Показать знакомство ещё раз",
-    home: "Я живу здесь!", home_hot: "Настройки", install: "Установить…", leave: "Удалить сову с этого компьютера?", leave_settings: "Удалить и мои настройки", leave_yes: "Удалить", leave_no: "Оставить",
+    home: "Я живу здесь!", home_hot: "Настройки", install: "Установить", leave: "Удалить сову с этого компьютера?", leave_settings: "Удалить и мои настройки", leave_yes: "Удалить", leave_no: "Оставить",
     holidays: "Праздники", holidays_note: "Зимой шапка, а в Новый год вечеринка.",
 };
 impl Lang {
