@@ -52,7 +52,7 @@ impl App {
     unsafe fn page_changed(&mut self, l: &str) {
         use super::id; let mut w = l.split(' '); let what = w.next().unwrap_or(""); let n: Vec<usize> = w.map_while(|n| n.parse().ok()).collect(); let first = n.first().copied().unwrap_or(0);
         let s = &self.set; let on = first != 0;
-        for (name, is, pick) in [("yarn", s.yarn, id::YARN), ("hide", s.hide_arrow, id::HIDE_ARROW), ("holidays", s.holidays, id::HOLIDAYS), ("auto", autostart(), id::AUTOSTART), ("check", s.check_updates, id::CHECK), ("fast", s.fast, id::FAST), ("smooth", s.smooth, id::SMOOTH), ("card", s.card, id::CARD)] {
+        for (name, is, pick) in [("yarn", s.yarn, id::YARN), ("free", s.free, id::FREE), ("hide", s.hide_arrow, id::HIDE_ARROW), ("holidays", s.holidays, id::HOLIDAYS), ("auto", autostart(), id::AUTOSTART), ("check", s.check_updates, id::CHECK), ("fast", s.fast, id::FAST), ("smooth", s.smooth, id::SMOOTH), ("card", s.card, id::CARD)] {
             if name == what { if is != on { self.chosen(pick); } return; }
         }
         match what {
@@ -76,8 +76,8 @@ impl App {
         if self.page.is_none() { return; } let _ = self.meter.look();
         let l = lang::resolve(self.set.lang); let w = l.words(); let now = self.holiday.now(); let s = &self.set;
         let answer = match self.asked { None => String::new(), Some(Answer::Asking) => w.answers[0].into(), Some(Answer::Newest) => w.answers[1].into(), Some(Answer::Silence) => w.answers[2].into(), Some(Answer::Newer(v)) => (w.is_here)(&v.to_string()) };
-        let text = format!("{{\"version\":\"{}\",\"lang\":\"{}\",\"choice\":{},\"colour\":{},\"size\":{:.0},\"yarn\":{},\"hide\":{},\"distance\":{},\"side\":{},\"holidays\":{},\"auto\":{},\"check\":{},\"fast\":{},\"smooth\":{},\"card\":{},\"keys\":[{},{}],\"taken\":{},\"answer\":{},\"asking\":{},\"cost\":{},\"hat\":{},\"festive\":{},\"hour\":{},\"install\":\"{}\"}}",
-            env!("CARGO_PKG_VERSION"), if l == lang::Lang::Ru { "ru" } else { "en" }, s.lang, s.theme, s.scale * 100.0, s.yarn, s.hide_arrow, s.distance, s.side, s.holidays, autostart(), s.check_updates, s.fast, s.smooth, s.card, s.keys[0], s.keys[1], self.keys_taken.contains(&true), quoted(&answer), self.asked == Some(Answer::Asking), quoted(&self.cost_text()), self.owl.hat as u8, now.festive(), (now.second / 3600.0) as u32,
+        let text = format!("{{\"version\":\"{}\",\"lang\":\"{}\",\"choice\":{},\"colour\":{},\"size\":{:.0},\"yarn\":{},\"free\":{},\"hide\":{},\"distance\":{},\"side\":{},\"holidays\":{},\"auto\":{},\"check\":{},\"fast\":{},\"smooth\":{},\"card\":{},\"keys\":[{},{},{}],\"taken\":{},\"answer\":{},\"asking\":{},\"cost\":{},\"hat\":{},\"festive\":{},\"hour\":{},\"install\":\"{}\"}}",
+            env!("CARGO_PKG_VERSION"), if l == lang::Lang::Ru { "ru" } else { "en" }, s.lang, s.theme, s.scale * 100.0, s.yarn, s.free, s.hide_arrow, s.distance, s.side, s.holidays, autostart(), s.check_updates, s.fast, s.smooth, s.card, s.keys[0], s.keys[1], s.keys[2], self.keys_taken.contains(&true), quoted(&answer), self.asked == Some(Answer::Asking), quoted(&self.cost_text()), self.owl.hat as u8, now.festive(), (now.second / 3600.0) as u32,
             if self.asks_again() { "ask" } else if super::install::is_this_it() { "done" } else if self.install_failed { "failed" } else if s.settled { "offer" } else { "ask" });
         let p = self.page.as_mut().unwrap(); if p.told != text { let _ = p.to.send(text.clone()); p.told = text; }
     }
@@ -115,10 +115,13 @@ mod web {
     const HOME: &str = "http://owl.localhost/"; // never leaves this process
     /// The page may use what came with it and nothing else.
     const RULES: &str = "default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; connect-src 'self'";
-    const WIDE: i32 = 880; const TALL: i32 = 668;
+    const WIDE: i32 = 880; const TALL: i32 = 620;
     const WM_TOLD: u32 = WM_APP + 1; const WM_READY: u32 = WM_APP + 2;
     static TOLD: Mutex<Vec<String>> = Mutex::new(Vec::new());
     static mut VIEW: *mut WebView = null_mut();
+    static mut WORN: usize = usize::MAX; // the colour of the window's icons
+    /// The owl's colour, from what the page is told.
+    fn colour(told: &str) -> Option<usize> { let t = told.split_once("\"colour\":")?.1; t[..t.find(|c: char| !c.is_ascii_digit())?].parse().ok().filter(|c| *c < THEMES.len()) }
 
     struct Frame(isize);
     impl HasWindowHandle for Frame { fn window_handle(&self) -> std::result::Result<WindowHandle<'_>, HandleError> { let h = Win32WindowHandle::new(std::num::NonZeroIsize::new(self.0).ok_or(HandleError::Unavailable)?); Ok(unsafe { WindowHandle::borrow_raw(RawWindowHandle::Win32(h)) }) } }
@@ -136,7 +139,7 @@ mod web {
         match m {
             WM_TOLD => for t in std::mem::take(&mut *TOLD.lock().unwrap_or_else(|e| e.into_inner())) {
                 if t == "front" { if IsIconic(h) != 0 { ShowWindow(h, SW_RESTORE); } to_the_front(h); }
-                else if let Some(v) = VIEW.as_ref() { let _ = v.evaluate_script(&format!("window.owl({t})")); }
+                else { if let Some(c) = colour(&t) { if WORN != c { WORN = c; super::super::icon::wear(h, c); } } if let Some(v) = VIEW.as_ref() { let _ = v.evaluate_script(&format!("window.owl({t})")); } }
             },
             // Only now, so that nobody sees it empty.
             WM_READY | WM_TIMER => if KillTimer(h, 1) != 0 || IsWindowVisible(h) == 0 { ShowWindow(h, SW_SHOW); to_the_front(h); if let Some(v) = VIEW.as_ref() { let _ = v.focus(); } },
@@ -144,8 +147,8 @@ mod web {
             WM_SIZE => { if let Some(v) = VIEW.as_ref() { let _ = v.evaluate_script(if w == SIZE_MINIMIZED as usize { "window.rest(true)" } else { "window.rest(false)" }); } return DefWindowProcW(h, m, w, l); }
             WM_SETTINGCHANGE => dress(h),
             WM_SETFOCUS => if let Some(v) = VIEW.as_ref() { let _ = v.focus(); },
-            WM_DPICHANGED => { let r = &*(l as *const RECT); SetWindowPos(h, null_mut(), r.left, r.top, r.right - r.left, r.bottom - r.top, SWP_NOZORDER | SWP_NOACTIVATE); }
-            WM_DESTROY => { let mut o = std::io::stdout(); let _ = writeln!(o, "closed").and_then(|_| o.flush()); PostQuitMessage(0); }
+            WM_DPICHANGED => { let r = &*(l as *const RECT); SetWindowPos(h, null_mut(), r.left, r.top, r.right - r.left, r.bottom - r.top, SWP_NOZORDER | SWP_NOACTIVATE); if WORN < THEMES.len() { super::super::icon::wear(h, WORN); } }
+            WM_DESTROY => { super::super::icon::take_off(h); let mut o = std::io::stdout(); let _ = writeln!(o, "closed").and_then(|_| o.flush()); PostQuitMessage(0); }
             _ => return DefWindowProcW(h, m, w, l),
         }
         0
@@ -162,7 +165,7 @@ mod web {
             let style = WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU | WS_MINIMIZEBOX | WS_CLIPCHILDREN; let px = |v: i32| (v * dpi as i32 + 48) / 96;
             let mut r = RECT { left: 0, top: 0, right: px(WIDE), bottom: px(TALL) }; AdjustWindowRectExForDpi(&mut r, style, 0, 0, dpi); let (w, h) = ((r.right - r.left).min(a.right - a.left), (r.bottom - r.top).min(a.bottom - a.top));
             let hwnd = CreateWindowExW(0, class.as_ptr(), wide("Owl Cursor").as_ptr(), style, (a.left + a.right - w) / 2, (a.top + a.bottom - h) / 2, w, h, null_mut(), null_mut(), inst, null());
-            if hwnd.is_null() { println!("no web view"); return; } dress(hwnd); let id = hwnd as isize;
+            if hwnd.is_null() { println!("no web view"); return; } dress(hwnd); super::super::icon::name(hwnd); let id = hwnd as isize;
             // Its own folder, or it would make one beside the program.
             let mut context = WebContext::new(std::env::var_os("LOCALAPPDATA").map(|d| std::path::PathBuf::from(d).join("OwlCursor").join("WebView")));
             let view = WebViewBuilder::new_with_web_context(&mut context)
