@@ -18,6 +18,8 @@ path = "src/main.rs"
 pretend-update = []
 # For tests/updater.rs: takes the key and the address of the releases from the environment. Never in a release.
 test-updates = []
+# Never in a release either: a clock that can be set, to see the holidays at any time.
+pretend-holidays = []
 
 [dependencies]
 minisign-verify = "0.3"
