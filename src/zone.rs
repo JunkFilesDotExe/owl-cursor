@@ -49,7 +49,10 @@ impl Owl {
         self.around.angle = self.around.angle.rem_euclid(TAU);
         // The straight way there may lead through the zone. Then it goes along the edge, a part of the circle at a time.
         let now = (self.x - i.x, self.y - body.up - i.y); let mut a = self.around.angle; let far = now.0.hypot(now.1);
-        if far > 1.0 && far < body.clear(i.zone, (now.0 / far, now.1 / far)) * 1.8 { let here = now.0.atan2(-now.1); a = here + apart(here, a).clamp(-0.9, 0.9); }
+        if far > 1.0 && far < body.clear(i.zone, (now.0 / far, now.1 / far)) * 1.8 {
+            let here = now.0.atan2(-now.1); let left = apart(here, a);
+            if left.abs() > 1.0 { a = here + left.clamp(-1.0, 1.0); let d = towards(a); let r = self.body(u).clear(i.zone, d) * 1.08; return (i.x + d.0 * r, i.y + d.1 * r + body.up); }
+        }
         let d = towards(a); let r = body.clear(i.zone, d);
         (i.x + d.0 * r, i.y + d.1 * r + body.up)
     }
