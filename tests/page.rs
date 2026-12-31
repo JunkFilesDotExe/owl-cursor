@@ -1,0 +1,77 @@
+//! The settings page: opened, clicked, typed into and closed on a real desktop. Pictures go to target/shots.
+//! cargo test --release --test page -- --nocapture --test-threads=1
+
+#[test]
+fn both_languages_say_everything() {
+    let text = include_str!("../page/words.js"); let half = text.find("\n  ru: {").unwrap(); let (en, ru) = text.split_at(half);
+    let names = |s: &str| { let mut v: Vec<String> = vec![]; let mut quoted = false; let c: Vec<char> = s.chars().collect(); let mut i = 0; while i < c.len() { if c[i] == '"' { quoted = !quoted; } if !quoted && (c[i].is_ascii_lowercase()) { let j = i; while c[i].is_ascii_alphanumeric() || c[i] == '_' { i += 1; } if c[i] == ':' { v.push(c[j..i].iter().collect()); } continue; } i += 1; } v.retain(|n| n != "en" && n != "ru"); v };
+    let (e, r) = (names(&en[en.find("en: {").unwrap()..]), names(ru)); assert!(e.len() > 30, "{e:?}"); assert_eq!(e, r);
+    let page = include_str!("../page/page.js"); for n in &e { assert!(page.contains(&format!("W.{n}")), "nothing uses {n}"); }
+}
+
+#[cfg(windows)]
+mod desktop {
+    use std::{collections::HashMap, path::PathBuf, process::{Child, Command}, ptr::{null, null_mut}, sync::Mutex, time::{Duration, Instant}};
+    use windows_sys::Win32::{Foundation::*, Graphics::Gdi::*, System::{Diagnostics::ToolHelp::*, ProcessStatus::*, Threading::*}, UI::{HiDpi::*, Input::KeyboardAndMouse::*, WindowsAndMessaging::*}};
+
+    static DESK: Mutex<()> = Mutex::new(());
+    fn wide(s: &str) -> Vec<u16> { s.encode_utf16().chain(Some(0)).collect() }
+    fn nap(ms: u64) { std::thread::sleep(Duration::from_millis(ms)); }
+    fn find(c: &str) -> HWND { unsafe { FindWindowW(wide(c).as_ptr(), null()) } }
+    fn page() -> Option<HWND> { let h = find("OwlCursorPage"); (!h.is_null() && unsafe { IsWindowVisible(h) } != 0).then_some(h) }
+    fn until(what: &str, s: u64, mut f: impl FnMut() -> bool) -> Duration { let t = Instant::now(); while !f() { assert!(t.elapsed().as_secs() < s, "waited in vain: {what}"); nap(15); } t.elapsed() }
+    fn open() -> Duration { unsafe { PostMessageW(find("OwlCursorHost"), WM_APP + 2, 0, 0); } until("the page", 30, || page().is_some()) }
+    fn close() { unsafe { PostMessageW(find("OwlCursorPage"), WM_CLOSE, 0, 0); } until("the page to go", 10, || find("OwlCursorPage").is_null()); }
+    /// A place on the page, on the desktop.
+    fn at(x: i32, y: i32) -> (i32, i32) { let mut p = POINT { x, y }; unsafe { ClientToScreen(page().unwrap(), &mut p); } (p.x, p.y) }
+    fn click(x: i32, y: i32) { let p = at(x, y); unsafe { SetCursorPos(p.0, p.1); nap(80); for f in [MOUSEEVENTF_LEFTDOWN, MOUSEEVENTF_LEFTUP] { let i = INPUT { r#type: INPUT_MOUSE, Anonymous: INPUT_0 { mi: MOUSEINPUT { dx: 0, dy: 0, mouseData: 0, dwFlags: f, time: 0, dwExtraInfo: 0 } } }; SendInput(1, &i, size_of::<INPUT>() as i32); nap(40); } } nap(350); }
+    fn keys(k: &[u16]) { let one = |v: u16, f| { let i = INPUT { r#type: INPUT_KEYBOARD, Anonymous: INPUT_0 { ki: KEYBDINPUT { wVk: v, wScan: 0, dwFlags: f, time: 0, dwExtraInfo: 0 } } }; unsafe { SendInput(1, &i, size_of::<INPUT>() as i32); } nap(30); }; for v in k { one(*v, 0); } for v in k.iter().rev() { one(*v, KEYEVENTF_KEYUP); } nap(300); }
+    fn shoot(name: &str) { unsafe {
+        let mut r: RECT = std::mem::zeroed(); GetWindowRect(page().unwrap(), &mut r); let (w, h) = (r.right - r.left, r.bottom - r.top); let scr = GetDC(null_mut()); let dc = CreateCompatibleDC(scr); let mut bi: BITMAPINFO = std::mem::zeroed(); bi.bmiHeader = BITMAPINFOHEADER { biSize: size_of::<BITMAPINFOHEADER>() as u32, biWidth: w, biHeight: -h, biPlanes: 1, biBitCount: 32, ..std::mem::zeroed() };
+        let mut bits = null_mut(); let b = CreateDIBSection(scr, &bi, DIB_RGB_COLORS, &mut bits, null_mut(), 0); SelectObject(dc, b as _); BitBlt(dc, 0, 0, w, h, scr, r.left, r.top, SRCCOPY | CAPTUREBLT); GdiFlush(); let mut p = tiny_skia::Pixmap::new(w as u32, h as u32).unwrap(); let src = std::slice::from_raw_parts(bits as *const u8, (w * h * 4) as usize);
+        for (d, s) in p.data_mut().chunks_exact_mut(4).zip(src.chunks_exact(4)) { d.copy_from_slice(&[s[2], s[1], s[0], 255]); } DeleteDC(dc); DeleteObject(b as _); ReleaseDC(null_mut(), scr);
+        let dir = PathBuf::from(std::env::var_os("OWL_SHOTS").unwrap_or("target/shots".into())); std::fs::create_dir_all(&dir).unwrap(); let png = p.encode_png().unwrap(); std::fs::write(dir.join(format!("10-{name}.png")), &png).unwrap();
+        if std::env::var_os("OWL_PRINT").is_some_and(|v| !v.is_empty()) { for (i, x) in png.chunks(1500).enumerate() { println!("PNG {name} {i:03} {}", x.iter().map(|b| format!("{b:02x}")).collect::<String>()); } }
+    } }
+    /// This process and all it started: name, private megabytes, and what Task Manager would call its memory.
+    fn family(root: u32) -> Vec<(u32, String, f32, f32)> { unsafe {
+        let s = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0); let mut e = PROCESSENTRY32W { dwSize: size_of::<PROCESSENTRY32W>() as u32, ..std::mem::zeroed() }; let mut all = HashMap::new(); let mut ok = Process32FirstW(s, &mut e);
+        while ok != 0 { let n = e.szExeFile.iter().position(|c| *c == 0).unwrap_or(0); all.insert(e.th32ProcessID, (e.th32ParentProcessID, String::from_utf16_lossy(&e.szExeFile[..n]))); ok = Process32NextW(s, &mut e); } CloseHandle(s);
+        let mut mine = vec![root]; let mut i = 0; while i < mine.len() { let p = mine[i]; mine.extend(all.iter().filter(|(k, v)| v.0 == p && **k != p).map(|(k, _)| *k)); i += 1; }
+        mine.into_iter().filter_map(|p| { let h = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, p); if h.is_null() { return None; } let mut m: PROCESS_MEMORY_COUNTERS_EX2 = std::mem::zeroed(); K32GetProcessMemoryInfo(h, (&raw mut m).cast(), size_of::<PROCESS_MEMORY_COUNTERS_EX2>() as u32); CloseHandle(h); Some((p, all.get(&p)?.1.clone(), m.PrivateUsage as f32 / 1048576.0, m.PrivateWorkingSetSize as f32 / 1048576.0)) }).collect()
+    } }
+    struct Home(Child, PathBuf);
+    impl Home {
+        fn new(more: &str) -> Home {
+            unsafe { SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2); } let dir = std::env::temp_dir().join(format!("owl page {}", std::process::id())); std::fs::create_dir_all(dir.join("OwlCursor")).unwrap();
+            std::fs::write(dir.join("OwlCursor/settings.txt"), format!("greeted=yes\nlanguage=en\ncheck_for_updates=no\nholidays=no\n{more}")).unwrap(); let c = Command::new(env!("CARGO_BIN_EXE_owl-cursor")).env("APPDATA", &dir).env("LOCALAPPDATA", &dir).spawn().unwrap(); let h = Home(c, dir); until("the owl", 10, || !find("OwlCursorHost").is_null()); nap(1500); h
+        }
+        fn has(&self, line: &str) -> bool { std::fs::read_to_string(self.1.join("OwlCursor/settings.txt")).unwrap_or_default().lines().any(|l| l == line) }
+        fn soon(&self, line: &str) { until(line, 4, || self.has(line)); }
+    }
+    impl Drop for Home { fn drop(&mut self) { let _ = self.0.kill(); let _ = self.0.wait(); nap(500); let _ = std::fs::remove_dir_all(&self.1); } }
+
+    #[test]
+    fn everything_on_it_works() {
+        let _desk = DESK.lock().unwrap_or_else(|e| e.into_inner()); let h = Home::new("");
+        println!("the page was there after {:?}", open()); nap(1500); shoot("owl");
+        click(590, 150); h.soon("colour=Tawny"); click(810, 268); h.soon("size=190%"); click(816, 331); h.soon("yarn=yes"); nap(600); shoot("tawny");
+        click(590, 42); nap(300); shoot("computer"); click(790, 176); h.soon("language=ru"); nap(300); shoot("russian"); click(718, 176); h.soon("language=en");
+        // A shortcut: the letter alone gets Ctrl and Alt.
+        click(745, 250); shoot("press"); keys(&[0x50]); h.soon(&format!("pause_shortcut={}", 0x50 | 6 << 8)); click(745, 313); keys(&[VK_CONTROL, VK_SHIFT, 0x54]); h.soon(&format!("trick_shortcut={}", 0x54 | 3 << 8)); shoot("keys");
+        click(825, 250); h.soon("pause_shortcut=0");
+        click(765, 42); nap(300); click(816, 112); h.soon("high_performance=yes"); nap(1500); shoot("drawing");
+        // A second start brings it to the front instead of making another.
+        let mut two = Command::new(env!("CARGO_BIN_EXE_owl-cursor")).env("APPDATA", &h.1).spawn().unwrap(); let _ = two.wait(); nap(800); assert!(page().is_some() && find("OwlCursorSettings").is_null()); close(); drop(h);
+    }
+    #[test]
+    fn it_leaves_nothing_behind() {
+        let _desk = DESK.lock().unwrap_or_else(|e| e.into_inner()); let mut h = Home::new("high_performance=yes\n"); let owl = h.0.id();
+        let list = |when: &str| { let f = family(owl); for (_, n, p, w) in &f { println!("  {when}: {n}: {p:.0} MB private, {w:.0} MB in Task Manager's column"); } println!("  {when}, together: {:.0} MB private, {:.0} MB in Task Manager's column", f.iter().map(|x| x.2).sum::<f32>(), f.iter().map(|x| x.3).sum::<f32>()); f };
+        let before = list("before"); let count = before.len(); let mut own = vec![]; let mut last = vec![];
+        for n in 0..8 { let t = open(); println!("open {n}: {t:?}"); nap(1200); last = if n == 0 || n == 7 { list("open") } else { family(owl) }; close(); until("its processes to go", 15, || family(owl).len() == count); own.push(family(owl)[0].2); }
+        println!("the owl itself after each: {own:.1?}"); assert!(own[7] < own[1] + 2.0, "the owl grows: {own:?}"); let _ = last;
+        // The page does not outlive the owl.
+        open(); let ids: Vec<u32> = family(owl).iter().map(|f| f.0).filter(|p| *p != owl).collect(); let _ = h.0.kill(); until("the page to follow the owl", 15, || page().is_none() && ids.iter().all(|p| family(*p).is_empty())); println!("left with the owl: {} processes", ids.len());
+    }
+}

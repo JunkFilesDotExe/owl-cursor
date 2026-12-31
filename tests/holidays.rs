@@ -22,7 +22,7 @@ struct Running(Child, PathBuf);
 impl Drop for Running { fn drop(&mut self) { let _ = self.0.kill(); let _ = self.0.wait(); let _ = std::fs::remove_dir_all(&self.1); } }
 fn start(clock: &str, card: &str, more: &str) -> Running {
     unsafe { SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2); } let dir = std::env::temp_dir().join(format!("owl holidays {}", std::process::id())); let d = dir.join("OwlCursor"); std::fs::create_dir_all(&d).unwrap();
-    std::fs::write(d.join("settings.txt"), format!("greeted=yes\nlanguage=en\ngraphics_card={}\n{more}", if card.is_empty() { "no" } else { "yes" })).unwrap();
+    std::fs::write(d.join("settings.txt"), format!("greeted=yes\nplain_settings=yes\nlanguage=en\ngraphics_card={}\n{more}", if card.is_empty() { "no" } else { "yes" })).unwrap();
     let c = Command::new(env!("CARGO_BIN_EXE_owl-cursor")).env("APPDATA", &dir).env("OWL_CLOCK", clock).env("OWL_TEST_CARD", card).spawn().unwrap(); let r = Running(c, dir); let t = Instant::now(); let mut n = 0; while size() == 0 { n += 1; fidget(n); nap(30); assert!(t.elapsed().as_secs() < 10, "no owl"); } r
 }
 /// Fidget for so long, taking pictures now and then. Gives back the widest and the last size of the owl's window.
