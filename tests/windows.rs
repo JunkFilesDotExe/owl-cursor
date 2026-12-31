@@ -7,7 +7,7 @@ use std::ptr::{null, null_mut};
 use std::time::Duration;
 use windows_sys::Win32::Foundation::*;
 use windows_sys::Win32::Graphics::Gdi::*;
-use windows_sys::Win32::System::{ProcessStatus::*, Threading::*};
+use windows_sys::Win32::System::ProcessStatus::*;
 use windows_sys::Win32::UI::{HiDpi::*, Input::KeyboardAndMouse::*, WindowsAndMessaging::*};
 
 fn wide(s: &str) -> Vec<u16> { s.encode_utf16().chain(Some(0)).collect() }
@@ -72,12 +72,13 @@ fn start(appdata: &Path, settings: &str) -> Running {
     c
 }
 fn quit(c: &mut Child) { unsafe { PostMessageW(find("OwlCursorHost"), WM_CLOSE, 0, 0); } let mut c2 = false; for _ in 0..100 { if c.try_wait().unwrap().is_some() { c2 = true; break; } nap(50); } assert!(c2, "did not quit when asked"); }
-fn cpu_ms(c: &Child) -> u64 {
+/// Processor cycles used so far, and cycles gone by. Windows' own processor times are sampled 64 times a second,
+/// and miss short work that keeps step with the screen.
+fn cycles(c: &Child) -> (u64, u64) {
     use std::os::windows::io::AsRawHandle;
-    let z = FILETIME { dwLowDateTime: 0, dwHighDateTime: 0 }; let (mut a, mut b, mut k, mut u) = (z, z, z, z);
-    unsafe { GetProcessTimes(c.as_raw_handle() as HANDLE, &mut a, &mut b, &mut k, &mut u); }
-    let f = |t: FILETIME| ((t.dwHighDateTime as u64) << 32 | t.dwLowDateTime as u64) / 10000; f(k) + f(u)
+    let mut n = 0; unsafe { windows_sys::Win32::System::WindowsProgramming::QueryProcessCycleTime(c.as_raw_handle() as HANDLE, &mut n); (n, core::arch::x86_64::_rdtsc()) }
 }
+fn share(a: (u64, u64), b: (u64, u64)) -> f64 { (b.0 - a.0) as f64 / (b.1 - a.1) as f64 * 100.0 }
 fn mem_mb(c: &Child) -> f32 {
     use std::os::windows::io::AsRawHandle;
     let mut m: PROCESS_MEMORY_COUNTERS_EX = unsafe { std::mem::zeroed() }; let n = size_of::<PROCESS_MEMORY_COUNTERS_EX>() as u32;
@@ -217,10 +218,13 @@ fn what_it_costs() {
     let hz = { let mut m: DEVMODEW = unsafe { std::mem::zeroed() }; m.dmSize = size_of::<DEVMODEW>() as u16; unsafe { EnumDisplaySettingsW(null(), ENUM_CURRENT_SETTINGS, &mut m); } m.dmDisplayFrequency };
     for fast in ["no", "yes"] {
         go(500, 500); let mut owl = start(&appdata, &format!("greeted=yes\nhigh_performance={fast}\n"));
-        nap(2500); let c0 = cpu_ms(&owl); nap(3000); let idle = (cpu_ms(&owl) - c0) as f32 / 30.0;
-        let c0 = cpu_ms(&owl); let t = std::time::Instant::now();
-        for n in 0..200 { let a = n as f32 * 0.09; go(500 + (a.cos() * 250.0) as i32, 380 + (a.sin() * 200.0) as i32); nap(15); }
-        let busy = (cpu_ms(&owl) - c0) as f32 / t.elapsed().as_millis() as f32 * 100.0;
+        nap(2500); let c = cycles(&owl); nap(3000); let idle = share(c, cycles(&owl));
+        let c = cycles(&owl); let (mut seen, mut last) = (0, (0, 0));
+        for n in 0..200 {
+            let a = n as f32 * 0.09; let p = (500 + (a.cos() * 250.0) as i32, 380 + (a.sin() * 200.0) as i32); go(p.0, p.1); nap(15);
+            let r = layer_at(); if (r.0, r.1) != last { seen += 1; last = (r.0, r.1); }
+        }
+        let busy = share(c, cycles(&owl)); println!("the owl moved in {seen} of 200 looks"); assert!(seen > 120, "the owl does not keep up");
         println!("COST, high performance {fast}, {hz} Hz screen: {idle:.1}% of one core standing, {busy:.1}% flying, {:.1} MB memory", mem_mb(&owl));
         quit(&mut owl);
     }
