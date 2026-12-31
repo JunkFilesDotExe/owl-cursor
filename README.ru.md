@@ -1,3 +1,5 @@
+<img src="docs/icon.png" width="128" alt="Сова">
+
 # Owl Cursor
 
 Маленькая сова, которая живёт на указателе мыши. Для Windows 10 и 11.
