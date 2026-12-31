@@ -2,6 +2,7 @@
 const WORDS = {
   en: {
     tabs: ["Owl", "Computer", "Drawing"], hint: "Click me", saved: "Changes work at once",
+    meet: "Nice to meet you!", meet_note: "Install puts me in your Start menu, for you alone. Or I just run from this file, and nothing changes on your PC.", install: "Install", just_run: "Just run it", failed: "That didn't work. Maybe an older owl is still in the way? I run fine from here too.", offer: "Install on this PC",
     colour: "Colour", colours: ["Midnight", "Tawny", "Snowy"], size: "Size",
     yarn: "Ball of yarn", yarn_note: "Something to push around your desktop.", lights: "String of lights", lights_note: "It's the holidays: the yarn has turned into lights. Mind the owl.",
     hide: "Hide the arrow", hide_note: "The owl is the pointer. An orange dot marks the spot.", holidays: "Holidays", holidays_note: "Hats and snow in winter, and a party at New Year.",
@@ -13,6 +14,7 @@ const WORDS = {
   },
   ru: {
     tabs: ["Сова", "Компьютер", "Рисование"], hint: "Щёлкни меня", saved: "Всё меняется сразу",
+    meet: "Приятно познакомиться!", meet_note: "Можно установить меня: я появлюсь в меню «Пуск», только у вас. Или просто запускайте этот файл, и на компьютере ничего не изменится.", install: "Установить", just_run: "Просто запустить", failed: "Не получилось. Может, мешает старая сова? Я и отсюда отлично работаю.", offer: "Установить на компьютер",
     colour: "Окрас", colours: ["Полуночная", "Бурая", "Полярная"], size: "Размер",
     yarn: "Клубок ниток", yarn_note: "Его можно катать по рабочему столу.", lights: "Гирлянда", lights_note: "Праздники: клубок превратился в гирлянду. Берегите сову.",
     hide: "Спрятать стрелку", hide_note: "Сова вместо курсора. Точку щелчка отмечает оранжевое пятнышко.", holidays: "Праздники", holidays_note: "Зимой шапка и снег, а в Новый год вечеринка.",

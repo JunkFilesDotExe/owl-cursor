@@ -18,6 +18,8 @@ const toggle = (id, name, note) => row(name, note, h(`input.switch#${id}`, { typ
 // ---- the three pages ----
 function build() {
   document.documentElement.lang = set.lang; W = WORDS[set.lang]; $("#hint").textContent = W.hint; $("#saved").textContent = W.saved; $("#version").textContent = `Owl Cursor ${set.version}`;
+  $("#meet").replaceChildren(h("div", {}, h("b", {}, W.meet), h("p", {}, W.meet_note)), h("div.choice", {}, h("button.button", { textContent: W.install, onclick: () => send("install") }), h("button.quiet", { textContent: W.just_run, onclick: () => send("just-run") })));
+  $("#offer").textContent = W.offer; $("#offer").onclick = () => send("install");
   $("nav").replaceChildren(...W.tabs.map((t, i) => h("button", { role: "tab", textContent: t, onclick: () => { tab = i; show(); } })));
   swatches = [];
   const colours = h("div#colours", { role: "radiogroup", ariaLabel: W.colour }, ...W.colours.map((name, i) => {
@@ -49,6 +51,7 @@ function fill() {
   const s = $("#size"); if (document.activeElement !== s || !held) s.value = set.size; s.style.setProperty("--at", (s.value - 40) / 1.6 + "%"); $("output").textContent = (held ? s.value : set.size) + "%";
   document.querySelectorAll(".key").forEach((b, i) => { if (b.classList.contains("on")) return; b.replaceChildren(...keyNames(set.keys[i])); b.classList.toggle("empty", !set.keys[i]); b.nextSibling.hidden = !set.keys[i]; });
   const n = $("#keys-note"); n.textContent = set.taken ? W.keys_taken : W.keys_note; n.classList.toggle("bad", set.taken);
+  $("#meet").hidden = !["ask", "failed"].includes(set.install); $("#meet p").textContent = set.install === "failed" ? W.failed : W.meet_note; $("#offer").hidden = set.install !== "offer"; $("#saved").hidden = set.install === "offer";
   $("#answer").textContent = set.answer; $("#check-now").disabled = set.asking; $("#cost").textContent = set.cost;
 }
 /// Called by the owl with whatever is new.
