@@ -54,12 +54,20 @@ pub fn run(host: isize, asks: Receiver<Ask>) {
                 let mut t = std::mem::zeroed(); GetLocalTime(&mut t); MINUTES.store(t.wHour as u32 * 60 + t.wMinute as u32, Relaxed);
                 let mut q = 0;
                 let known = SHQueryUserNotificationState(&mut q) == 0; let full = known && (q == QUNS_RUNNING_D3D_FULL_SCREEN || q == QUNS_PRESENTATION_MODE);
-                FULL_SCREEN.store(full, Relaxed); WATCHING.store(full || (known && q == QUNS_BUSY), Relaxed);
+                FULL_SCREEN.store(full, Relaxed); WATCHING.store(full || (known && q == QUNS_BUSY) || fills_the_screen(GetForegroundWindow()), Relaxed);
             }
         }
     }
 }
 
+/// Windows' own answer leaves some out, for example all of them in a new user's first hour. A maximised window does not
+/// count, even where the taskbar hides itself: it still has a title bar.
+unsafe fn fills_the_screen(h: HWND) -> bool {
+    let mut b = [0u16; 32]; let n = GetClassNameW(h, b.as_mut_ptr(), 32) as usize; let class = String::from_utf16_lossy(&b[..n]);
+    if h.is_null() || ["Progman", "WorkerW"].contains(&class.as_str()) || IsWindowVisible(h) == 0 || GetWindowLongW(h, GWL_STYLE) as u32 & WS_CAPTION == WS_CAPTION { return false; }
+    let mut r = std::mem::zeroed::<RECT>(); let mut m = MONITORINFO { cbSize: size_of::<MONITORINFO>() as u32, ..std::mem::zeroed() }; if GetWindowRect(h, &mut r) == 0 || GetMonitorInfoW(MonitorFromWindow(h, MONITOR_DEFAULTTONEAREST), &mut m) == 0 { return false; }
+    let s = m.rcMonitor; r.left <= s.left && r.top <= s.top && r.right >= s.right && r.bottom >= s.bottom
+}
 unsafe fn icon(theme: usize) -> HICON {
     let s = GetSystemMetrics(SM_CXSMICON).max(16) as u32 * 2; // drawn large, Windows scales it down cleanly
     let Some(mut px) = Pixmap::new(s, s) else { return std::ptr::null_mut() };
