@@ -84,6 +84,11 @@ fn installs_and_leaves_without_a_trace() {
     until("the installed owl runs", 20, || program().is_some_and(|p| same(&p, &h.place()))); nap(1500);
     assert!(h.link().exists(), "no entry in the Start menu"); assert_eq!(read(LIST, "DisplayName").as_deref(), Some("Owl Cursor")); assert_eq!(read(LIST, "DisplayVersion").as_deref(), Some(env!("CARGO_PKG_VERSION")));
     let run = read(RUN, "OwlCursor").unwrap_or_default(); assert!(run.contains(r"Programs\Owl Cursor\owl-cursor.exe"), "{run}"); assert!(h.has("colour=Tawny") && h.has("settled=yes")); assert_eq!(std::fs::read(h.place()).unwrap(), std::fs::read(me).unwrap());
+    // For looking at the taskbar, as somebody has it whose Start menu knows the owl.
+    let real = PathBuf::from(std::env::var_os("APPDATA").unwrap()).join(r"Microsoft\Windows\Start Menu\Programs\Owl Cursor.lnk"); let open = || unsafe { PostMessageW(find("OwlCursorHost"), WM_APP + 2, 0, 0); until("the settings", 30, || settings_open()); nap(2500); };
+    let tab = |n: &str| unsafe { let k = |v: u16, f| { let i = INPUT { r#type: INPUT_KEYBOARD, Anonymous: INPUT_0 { ki: KEYBDINPUT { wVk: v, wScan: 0, dwFlags: f, time: 0, dwExtraInfo: 0 } } }; SendInput(1, &i, size_of::<INPUT>() as i32); nap(60); }; k(VK_MENU, 0); k(VK_TAB, 0); k(VK_TAB, KEYEVENTF_KEYUP); nap(900); shoot(n); k(VK_ESCAPE, 0); k(VK_ESCAPE, KEYEVENTF_KEYUP); k(VK_MENU, KEYEVENTF_KEYUP); nap(300); };
+    if !settings_open() { open(); } shoot("bar-before"); tab("tab-before"); close_settings(); until("closed", 10, || !settings_open());
+    std::fs::copy(h.link(), &real).unwrap(); nap(8000); open(); shoot("bar-start-menu"); tab("tab-start-menu"); close_settings(); until("closed", 10, || !settings_open()); std::fs::remove_file(&real).unwrap();
     // Asked and refused: nothing happens.
     let mut ask = h.run(&h.place(), &["--uninstall"]); let dialog = || unsafe { FindWindowW(wide("#32770").as_ptr(), wide("Owl Cursor").as_ptr()) }; until("the question", 10, || !dialog().is_null()); nap(700); shoot("remove"); unsafe { PostMessageW(dialog(), WM_CLOSE, 0, 0); } until("it takes no for an answer", 10, || ask.try_wait().unwrap().is_some()); assert!(h.place().exists() && h.link().exists() && pid() != 0);
     // Out again, the way Windows does it.
