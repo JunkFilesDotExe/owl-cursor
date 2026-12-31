@@ -32,7 +32,7 @@ Right-click the owl's icon near the clock for:
 - **Hide the arrow:** the owl becomes the pointer, and a small orange dot marks the exact click point
 - **Start with Windows:** off unless you turn it on
 - **Language:** follows Windows, or pick English or Russian
-- **Settings:** all of this in one window, plus any size from 40% to 200%, and shortcuts for pausing and for a trick
+- **Settings:** all of this in one window, plus any size from 40% to 200%, shortcuts for pausing and for a trick, and a trial of drawing with the graphics card
 - **Pause** and **Quit**
 
 Can't find the icon? Start `owl-cursor.exe` again and the settings open.
@@ -48,6 +48,7 @@ There are no drawn frames. The owl is a skeleton in 3D: a body, a head that turn
 - `src/rig.rs`: the parts and their springs
 - `src/brain.rs`: what the owl decides to do
 - `src/draw.rs` and `src/ink.rs`: turn the skeleton into a picture
+- `src/shapes.rs`, `src/owl.hlsl` and `src/gpu.rs`: the same picture, filled by a graphics card instead. After changing the shader, run `cargo test --release --test gpu` with `OWL_SHADERS=src` on Windows
 - `src/win/`: the see-through window, tray menu, settings window, and the guard that puts the arrow back. The window's thread never waits for another program; `scout.rs` does that on its own thread
 
 The feet belong to the ground: a planted foot stays exactly where it is on the screen while the body passes over it, then swings ahead.
