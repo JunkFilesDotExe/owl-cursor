@@ -1,6 +1,6 @@
 [package]
 name = "owl-cursor"
-version = "1.9.91"
+version = "1.9.92"
 edition = "2021"
 description = "A little owl that lives on your mouse pointer"
 license-file = "LICENSE"
