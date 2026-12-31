@@ -1,0 +1,17 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><title>Owl Cursor</title>
+<style>
+  :root { color-scheme: light dark; --accent: #e8590c }
+  body { font: 14px/1.5 "Segoe UI", system-ui, sans-serif; margin: 0; padding: 24px 28px; user-select: none; cursor: default }
+  h1 { font-size: 18px; margin: 0 0 16px } .row { display: grid; grid-template-columns: 110px 1fr 48px; align-items: center; gap: 12px; margin: 12px 0 }
+  .themes { display: flex; gap: 8px } .themes button { font: inherit; border: 2px solid transparent; border-radius: 10px; padding: 6px 14px; color: #fff; background: #24212f } .themes button:nth-child(2) { background: #8a5a34 } .themes button:nth-child(3) { background: #e3e8f1; color: #1b1d26 }
+  .themes button[aria-pressed=true] { border-color: var(--accent) } input { accent-color: var(--accent) } input[type=range] { width: 100% } #cost, small { opacity: .7 } #cost { margin-top: 18px; min-height: 3em }
+</style>
+<h1>Settings</h1>
+<div class="row"><span>Colour</span><div class="themes" id="colour"><button>Midnight</button><button>Tawny</button><button>Snowy</button></div></div>
+<div class="row"><label for="size">Size</label><input id="size" type="range" min="40" max="200" step="5"><output id="percent"></output></div>
+<div class="row"><span></span><label><input id="fast" type="checkbox"> High performance</label></div>
+<div id="cost"></div>
+<small>An experiment. These choices are not saved.</small>
+<script src="page.js"></script>
+</html>
