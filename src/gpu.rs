@@ -5,7 +5,8 @@ use windows::core::*;
 use windows::Win32::Foundation::*;
 use windows::Win32::Graphics::{Direct3D::*, Direct3D11::*, DirectComposition::*, Dxgi::{Common::*, *}};
 
-pub static PRESENT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+pub static PARTS: [std::sync::atomic::AtomicU64; 6] = [const { std::sync::atomic::AtomicU64::new(0) }; 6];
+fn lap(i: usize, t: &mut u64) { let n = unsafe { core::arch::x86_64::_rdtsc() }; PARTS[i].fetch_add(n - *t, std::sync::atomic::Ordering::Relaxed); *t = n; }
 type Res<T> = Result<T>;
 /// Compiled from `owl.hlsl`; see `tests/gpu.rs`.
 const VS: &[u8] = include_bytes!("owl.vs.bin");
@@ -76,9 +77,10 @@ impl Gpu {
         let mut f = Frame { size: [2.0 / w as f32, 2.0 / h as f32, 0.0, 0.0], hides: [Hide::default(); HIDES] };
         for (a, b) in f.hides.iter_mut().zip(&s.hides) { *a = *b; }
         let n = s.list.len().min(ROOM); let shadow = s.shadow.min(n);
-        self.write(&self.frame, std::slice::from_ref(&f))?; self.write(&self.list, &s.list[..n])?;
+        let mut t = core::arch::x86_64::_rdtsc(); let hollow = std::env::var("OWL_TEST_CARD").is_ok_and(|t| t.contains("hollow")); let n = if hollow { 0 } else { n }; let shadow = shadow.min(n);
+        self.write(&self.frame, std::slice::from_ref(&f))?; self.write(&self.list, &s.list)?; lap(0, &mut t);
         let mut view = None; self.dev.CreateRenderTargetView(onto, None, Some(&mut view))?; let view = made(view)?;
-        let c = &self.ctx; self.clocks.start(c);
+        let c = &self.ctx; lap(1, &mut t); self.clocks.start(c); lap(3, &mut t);
         c.ClearRenderTargetView(&view, &[0.0; 4]); c.OMSetRenderTargets(Some(&[Some(view)]), None);
         c.RSSetViewports(Some(&[D3D11_VIEWPORT { Width: w as f32, Height: h as f32, MaxDepth: 1.0, ..Default::default() }])); c.RSSetState(&self.raster);
         c.IASetInputLayout(&self.layout); c.IASetPrimitiveTopology(D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
@@ -86,7 +88,7 @@ impl Gpu {
         c.VSSetShader(&self.vs, None); c.PSSetShader(&self.ps, None); let b = [Some(self.frame.clone())]; c.VSSetConstantBuffers(0, Some(&b)); c.PSSetConstantBuffers(0, Some(&b));
         c.OMSetBlendState(&self.most, None, !0); c.DrawInstanced(6, shadow as u32, 0, 0);
         c.OMSetBlendState(&self.over, None, !0); c.DrawInstanced(6, (n - shadow) as u32, 0, shadow as u32);
-        c.OMSetRenderTargets(None, None); self.clocks.stop(c);
+        c.OMSetRenderTargets(None, None); lap(2, &mut t); self.clocks.stop(c); lap(3, &mut t);
         Ok(())
     }
     /// Everything that `Sheet::show` does short of showing it, for measuring.
@@ -143,7 +145,7 @@ impl Sheet {
     }
     pub fn show(&mut self, g: &mut Gpu, w: u32, h: u32, s: &Shapes) -> Res<()> { unsafe {
         if (w, h) != self.size { self.chain.ResizeBuffers(0, w, h, DXGI_FORMAT_UNKNOWN, DXGI_SWAP_CHAIN_FLAG(0))?; self.size = (w, h); }
-        let back: ID3D11Texture2D = self.chain.GetBuffer(0)?; g.draw(&back, w, h, s)?; drop(back);
-        let t = core::arch::x86_64::_rdtsc(); let r = self.chain.Present(0, DXGI_PRESENT(0)).ok(); PRESENT.fetch_add(core::arch::x86_64::_rdtsc() - t, std::sync::atomic::Ordering::Relaxed); r
+        let mut t = core::arch::x86_64::_rdtsc(); let back: ID3D11Texture2D = self.chain.GetBuffer(0)?; lap(5, &mut t); g.draw(&back, w, h, s)?; drop(back);
+        let mut t = core::arch::x86_64::_rdtsc(); let r = self.chain.Present(0, DXGI_PRESENT(0)).ok(); lap(4, &mut t); r
     } }
 }

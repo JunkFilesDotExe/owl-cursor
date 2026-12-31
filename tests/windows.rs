@@ -263,12 +263,14 @@ fn probe() {
     let _desk = DESK.lock().unwrap_or_else(|e| e.into_inner());
     unsafe { SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2); }
     let appdata = std::env::temp_dir().join(format!("owl-probe-{}", std::process::id())); let log = std::env::temp_dir().join(format!("owl-probe-{}.txt", std::process::id())); std::env::set_var("OWL_PROBE", &log);
-    for card in ["software", ""] {
-        go(500, 500); let mut owl = start_with(&appdata, &format!("greeted=yes\nhigh_performance=yes\nsize=150%\ngraphics_card={}\n", if card == "" { "no" } else { "yes" }), card); nap(2500);
-        let ask = || unsafe { PostMessageW(find("OwlCursorHost"), WM_APP + 9, 0, 0); };
-        ask(); nap(4600);
-        ask(); for n in 0..1100 { let a = n as f32 * 0.03; go(500 + (a.cos() * 250.0) as i32, 380 + (a.sin() * 200.0) as i32); nap(1); }  nap(1500);
-        go(500, 700); unsafe { PostMessageW(find("OwlCursorHost"), WM_APP + 2, 0, 0); } nap(3000); ask(); nap(4600); quit(&mut owl);
+    let say = |t: &str| { use std::io::Write; let _ = std::fs::OpenOptions::new().create(true).append(true).open(&log).unwrap().write_all(format!("PROBE == {t}\n").as_bytes()); };
+    let ask = || unsafe { PostMessageW(find("OwlCursorHost"), WM_APP + 9, 0, 0); };
+    for card in ["software,hollow", ""] {
+        go(500, 500); let mut owl = start_with(&appdata, &format!("greeted=yes\nhigh_performance=yes\nsize=150%\ngraphics_card={}\n", if card == "" { "no" } else { "yes" }), card); nap(2000);
+        say("mouse still"); ask(); nap(3300);
+        say("mouse moving, about 1000 messages a second"); ask(); let t = std::time::Instant::now(); let mut n = 0u32;
+        while t.elapsed() < Duration::from_millis(3300) { let due = t.elapsed().as_millis() as u32; while n < due { let a = n as f32 * 0.004; go(500 + (a.cos() * 250.0) as i32, 380 + (a.sin() * 200.0) as i32); n += 1; } nap(1); }
+        go(500, 700); unsafe { PostMessageW(find("OwlCursorHost"), WM_APP + 2, 0, 0); } nap(2500); say("mouse still, settings open"); ask(); nap(3300); quit(&mut owl);
     }
     println!("{}", std::fs::read_to_string(&log).unwrap_or_default()); let _ = std::fs::remove_dir_all(&appdata);
 }

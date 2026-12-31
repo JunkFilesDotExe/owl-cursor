@@ -132,8 +132,8 @@ pub fn main() {
             let moving = idle == 0;
             if moving != ANIMATING.swap(moving, Relaxed) && moving { pacer.thread().unpark(); }
             // If the screen stops refreshing (locked, asleep), the time limit keeps things going.
-            let woke = if moving { MsgWaitForMultipleObjectsEx(1, &next_frame, 40, QS_ALLINPUT, MWMO_INPUTAVAILABLE) } else { MsgWaitForMultipleObjectsEx(0, null(), idle, QS_ALLINPUT, MWMO_INPUTAVAILABLE) };
-            let mut n = 0; let t0 = probe::now();
+            let tw = probe::now(); let woke = if moving { MsgWaitForMultipleObjectsEx(1, &next_frame, 40, QS_ALLINPUT, MWMO_INPUTAVAILABLE) } else { MsgWaitForMultipleObjectsEx(0, null(), idle, QS_ALLINPUT, MWMO_INPUTAVAILABLE) };
+            let _ = tw; probe::add(14, probe::now()); let mut n = 0; let t0 = probe::now();
             while n < 500 && PeekMessageW(&mut msg, null_mut(), 0, 0, PM_REMOVE) != 0 {
                 if msg.message == WM_QUIT { break 'run; }
                 if app().and_then(|a| a.panel.as_ref()).is_some_and(|p| IsDialogMessageW(p.hwnd, &msg) != 0) { n += 1; continue; } // Tab, Esc
@@ -166,7 +166,7 @@ unsafe extern "system" fn layer_proc(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> L
 unsafe extern "system" fn host_proc(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LRESULT {
     let Some(a) = app() else { return DefWindowProcW(h, m, w, l) };
     match m {
-        WM_INPUT => { a.raw(l as HRAWINPUT); return DefWindowProcW(h, m, w, l); }
+        WM_INPUT => { let t = probe::now(); a.raw(l as HRAWINPUT); probe::add(15, t); return DefWindowProcW(h, m, w, l); }
         WM_TIMER => tick(), // only while the tray menu is open and has taken over the message loop
         WM_TRAY => if matches!(l as u32, WM_RBUTTONUP | WM_LBUTTONUP | WM_CONTEXTMENU) { a.open_menu(); },
         WM_HELLO => { a.paused = false; a.owl.play(owl::Trick::Hoot); a.open_panel(); }
