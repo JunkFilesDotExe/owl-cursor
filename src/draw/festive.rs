@@ -19,9 +19,6 @@ pub(super) fn hat(x: &[f32; N], head: &Ellipsoid, z: f32, near_tuft: Option<(f32
     let flat = |p: V3| (p.x, p.y);
     // It hides behind the head only once we look at the head from below.
     let z = if axis > -0.35 { z + 0.2 } else { z - 0.3 };
-    // As much of a band round it as can be seen: half from the side, all of it from the top.
-    let sees = lerp(1.35, PI, smooth((axis - 0.45) * 4.0));
-    let band = |r: f32, b: f32, w: f32, rgb: u32| Mark::Line((0..=12).map(|i| flat(ring(r, b, (i as f32 / 6.0 - 1.0) * sees))).collect(), w, rgb);
     if x[HAT] < 1.5 {
         let (r, rim) = (9.6, Some(0x7d1a26)); let f = 1.15 + x[FLOP].clamp(-1.0, 1.0) * 0.9; let side = -1.0;
         let along = |from: (f32, f32), a: f32, l: f32| (from.0 + side * a.sin() * l, from.1 + a.cos() * l);
@@ -37,9 +34,19 @@ pub(super) fn hat(x: &[f32; N], head: &Ellipsoid, z: f32, near_tuft: Option<(f32
         parts.push(Part { z: z + 0.04, solids: near, marks: vec![], rim: edge, over: None });
         let ball = at(end.0 + side * (f + 0.75).sin() * 2.0, end.1 + (f + 0.75).cos() * 2.0, 0.); parts.push(Part { z: z + 0.05, solids: vec![(Solid::Skin(vec![(ball, 4.2), (ball, 4.2)]), FUR)], marks: vec![], rim: edge, over: None });
     } else {
-        let (r, tall) = (9.0, 27.0); let wide = |b: f32| r * (1.0 - b / (tall + 2.0));
+        let (r, tall) = (9.0, 27.0);
         let mut cone: Vec<(V3, f32)> = (0..16).map(|i| (ring(r, 0.0, i as f32 / 16.0 * TAU), 0.6)).collect(); cone.push((at(0., tall, 0.), 1.2));
-        let marks = [(6.0, YELLOW), (12.5, PINK), (19.0, YELLOW)].map(|(b, c)| band(wide(b) - 1.0, b, 2.6, c)).into();
+        // A stripe runs from one edge of what we see of the cone to the other. The true curve of a cone that leans
+        // towards us looks like a hook, so it is drawn flatter, until the cone all but points at us.
+        let turn = (-0.31 * axis / (1.0 - axis * axis).max(1e-4).sqrt()).clamp(-1.0, 1.0).acos(); let truly = smooth((axis - 0.88) * 14.0);
+        let stripe = |(b, c): (f32, u32)| {
+            let r = 9.6 - 0.31 * b; let (from, to, mid) = (flat(ring(r, b, -turn)), flat(ring(r, b, turn)), flat(ring(r, b, 0.0)));
+            let sag = (mid.0 - (from.0 + to.0) * 0.5, mid.1 - (from.1 + to.1) * 0.5); let wide = (to.0 - from.0).hypot(to.1 - from.1); let ends = lerp(1.0 - 2.0 / wide.max(4.0), 1.0, truly); // round ends, up to the edge
+            let flatter = (0.2 * wide / sag.0.hypot(sag.1).max(0.01)).min(1.0);
+            Mark::Line((0..=14).map(|i| { let t = (i as f32 / 7.0 - 1.0) * ends; let bow = (1.0 - t * t) * flatter; let real = flat(ring(r, b, t * turn));
+                (lerp((from.0 + to.0) * 0.5 + (to.0 - from.0) * 0.5 * t + sag.0 * bow, real.0, truly), lerp((from.1 + to.1) * 0.5 + (to.1 - from.1) * 0.5 * t + sag.1 * bow, real.1, truly)) }).collect(), 2.6, c)
+        };
+        let marks = if turn > 0.3 { [(6.0, YELLOW), (12.5, PINK), (19.0, YELLOW)].map(stripe).into() } else { vec![] };
         parts.push(Part { z, solids: vec![(Solid::Hull(cone), TEAL)], marks, rim: Some(0x0d5f58), over: None });
         let top = at(0., tall + 1.0, 0.); let tuftlet = |a: f32| { let (s, c) = a.sin_cos(); (v3(top.x + s * 3.4, top.y + c * 3.4, top.z), 1.5) };
         parts.push(Part { z: z + 0.03, solids: (0..6).map(|i| (Solid::Skin(vec![(top, 1.8), tuftlet(i as f32 / 6.0 * TAU)]), PINK)).collect(), marks: vec![], rim: Some(0xa82f58), over: None });
