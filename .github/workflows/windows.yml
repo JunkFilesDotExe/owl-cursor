@@ -15,7 +15,7 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { name: install, test: "--features pretend-holidays --test install -- --nocapture --test-threads=1 comes_after" }
+          - { name: install, test: "--features test-updates,pretend-holidays --test updater -- --nocapture --test-threads=1 listed" }
     name: ${{ matrix.name }}
     runs-on: windows-latest
     timeout-minutes: 20
