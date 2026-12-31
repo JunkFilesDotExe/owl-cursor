@@ -1,0 +1,57 @@
+:root { color-scheme: light dark; --accent: #6a56cf; --on-accent: #fff;
+  --bg: #f1f0f6; --card: #fff; --line: #e2dfec; --text: #1f1c2c; --soft: #69647e; --well: #e9e6f3; --shadow: 0 1px 2px #2a23501a, 0 4px 14px #2a23500d;
+  --sky-a: #7d8fd6; --sky-b: #f0b9b0; --sky-c: #fbe3bd; --moon: #fff7dd; --glow: #fff4cf; --star: #fff; --star-on: .35; --hill-a: #8a7fbd; --hill-b: #594f8c; --bark: #54402f; --bark-light: #7d6047; --leaf: #5e8f5a; }
+:root[data-colour="1"] { --accent: #a8622a; } :root[data-colour="2"] { --accent: #2f78ad; }
+@media (prefers-color-scheme: dark) {
+  :root { --accent: #a798ff; --on-accent: #17131f; --bg: #17151f; --card: #211e2c; --line: #322e42; --text: #ece9f6; --soft: #a19bb8; --well: #2b2739; --shadow: 0 1px 2px #0006;
+    --sky-a: #0f1030; --sky-b: #2b2762; --sky-c: #5a4384; --moon: #ffeebc; --glow: #ffe9ae; --star-on: 1; --hill-a: #29245a; --hill-b: #161334; --bark: #3a2b25; --bark-light: #5b463a; --leaf: #3f6b4a; }
+  :root[data-colour="1"] { --accent: #f0ab6b; } :root[data-colour="2"] { --accent: #8cc8f5; }
+}
+* { box-sizing: border-box; margin: 0; } [hidden] { display: none !important; }
+html, body { height: 100%; overflow: hidden; }
+body { font: 14px/1.4 "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif; background: var(--bg); color: var(--text); user-select: none; cursor: default; }
+main { display: grid; grid-template: minmax(0, 1fr) / 300px 1fr; height: 100%; }
+#stage { position: relative; overflow: hidden; }
+#scene { position: absolute; inset: 0; width: 100%; height: 100%; }
+#owl { position: absolute; left: 0; top: 0; width: 100%; height: 100%; cursor: pointer; outline: none; }
+#hint { position: absolute; left: 50%; bottom: 26px; translate: -50% 0; padding: 5px 14px; border-radius: 99px; color: #fff; background: #171329a6; font-size: 13px; transition: opacity .5s; pointer-events: none; white-space: nowrap; }
+#owl:focus-visible ~ #hint { outline: 2px solid #fff; } .met #hint { opacity: 0; }
+.sky-a { stop-color: var(--sky-a) } .sky-b { stop-color: var(--sky-b) } .sky-c { stop-color: var(--sky-c) } .glow-a { stop-color: var(--glow); stop-opacity: .5 } .glow-b { stop-color: var(--glow); stop-opacity: 0 }
+.moon { fill: var(--moon) } .hill-a { fill: var(--hill-a) } .hill-b { fill: var(--hill-b) } .bark { fill: var(--bark) } .bark-light { fill: var(--bark-light) } .leaf { fill: var(--leaf) }
+#stars { fill: var(--star); opacity: var(--star-on) }
+#snowcap { fill: #f6f9ff; display: none } .festive #snowcap { display: inline } .festive .leaf { display: none } #lights { display: none } .festive #lights { display: inline }
+#lights path { fill: none; stroke: #2c5a3f; stroke-width: 2 } #lights.on .odd, #lights:not(.on) .even { opacity: .4 }
+
+#side { display: flex; flex-direction: column; min-width: 0; min-height: 0; padding: 20px 26px 14px; }
+nav { display: flex; gap: 4px; padding: 4px; background: var(--well); border-radius: 12px; position: relative; margin-bottom: 16px; }
+nav button { flex: 1; padding: 8px 10px; border: 0; border-radius: 9px; background: none; color: var(--soft); font: inherit; font-weight: 600; transition: color .2s, background .2s; }
+nav button:hover { color: var(--text) } nav button[aria-selected="true"] { background: var(--card); color: var(--text); box-shadow: var(--shadow) }
+#meet { display: flex; align-items: center; gap: 18px; background: linear-gradient(110deg, var(--accent), color-mix(in srgb, var(--accent) 72%, #ff8fa3)); color: var(--on-accent); border-radius: 14px; padding: 14px 16px 14px 18px; margin-bottom: 14px; box-shadow: var(--shadow); animation: in .3s ease-out }
+#meet > div:first-child { flex: 1 } #meet b { font-size: 16px } #meet p { font-size: 12.5px; line-height: 1.38; opacity: .92; margin-top: 2px } .choice { display: grid; gap: 6px; flex: none; min-width: 128px }
+#meet .button { background: var(--on-accent); color: var(--accent) } .quiet { border: 1px solid currentColor; background: none; color: inherit; font: inherit; font-size: 13px; font-weight: 600; border-radius: 9px; padding: 6px 14px; opacity: .9 } .quiet:hover { opacity: 1; background: #ffffff1f }
+#offer { border: 0; background: none; font: inherit; color: var(--accent); font-weight: 600; padding: 0 } #offer:hover { text-decoration: underline }
+#pages { flex: 1; min-height: 0; overflow-y: auto; margin: 0 -10px; padding: 0 10px; }
+.page { display: grid; gap: 12px; align-content: start; animation: in .22s ease-out } @keyframes in { from { opacity: 0; transform: translateY(6px) } }
+.card { background: var(--card); border: 1px solid var(--line); border-radius: 14px; box-shadow: var(--shadow); }
+.row { display: flex; align-items: center; gap: 16px; padding: 13px 16px; } .row + .row { border-top: 1px solid var(--line) }
+.row > div:first-child { flex: 1; min-width: 0 } .row b { font-weight: 600 } .note { color: var(--soft); font-size: 12.5px; line-height: 1.35; margin-top: 1px }
+
+#colours { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; padding: 14px 16px 12px; }
+#colours button { border: 2px solid transparent; border-radius: 12px; background: var(--well); color: var(--soft); font: inherit; font-weight: 600; padding: 0 0 8px; overflow: hidden; transition: border-color .15s, color .15s, transform .15s; }
+#colours button:hover { transform: translateY(-2px) } #colours [aria-checked="true"] { border-color: var(--accent); color: var(--text) } #colours canvas { display: block; width: 100%; height: 86px; }
+.size { padding: 12px 16px 14px; border-top: 1px solid var(--line) } .size header { display: flex; justify-content: space-between; margin-bottom: 8px } .size output { font-variant-numeric: tabular-nums; color: var(--soft) }
+
+input[type=range] { appearance: none; width: 100%; height: 6px; border-radius: 9px; background: linear-gradient(90deg, var(--accent) var(--at, 50%), var(--well) var(--at, 50%)); display: block; }
+input[type=range]::-webkit-slider-thumb { appearance: none; width: 20px; height: 20px; border-radius: 50%; background: var(--accent); border: 4px solid var(--card); box-shadow: 0 0 0 1px var(--line), var(--shadow); transition: scale .12s } input[type=range]:active::-webkit-slider-thumb { scale: 1.15 }
+.switch { appearance: none; flex: none; width: 42px; height: 24px; border-radius: 99px; background: color-mix(in srgb, var(--soft) 45%, transparent); position: relative; transition: background .18s; }
+.switch::after { content: ""; position: absolute; left: 3px; top: 3px; width: 18px; height: 18px; border-radius: 50%; background: #fff; box-shadow: 0 1px 3px #0005; transition: translate .2s cubic-bezier(.3,1.5,.6,1) }
+.switch:checked { background: var(--accent) } .switch:checked::after { translate: 18px 0; background: var(--on-accent) }
+.pick { display: flex; background: var(--well); padding: 3px; border-radius: 10px; flex: none } .pick button { border: 0; background: none; font: inherit; font-size: 13px; color: var(--soft); padding: 5px 11px; border-radius: 8px } .pick [aria-checked="true"] { background: var(--card); color: var(--text); box-shadow: var(--shadow) }
+.button { border: 0; border-radius: 9px; font: inherit; font-weight: 600; padding: 8px 16px; background: var(--accent); color: var(--on-accent); flex: none; transition: filter .15s } .button:hover { filter: brightness(1.08) } .button:disabled { opacity: .55 }
+.key { min-width: 170px; text-align: center; border: 1px solid var(--line); background: var(--well); color: var(--text); border-radius: 9px; padding: 7px 12px; font: inherit; } .key.empty { color: var(--soft) } .key.on { border-color: var(--accent); color: var(--accent); box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 22%, transparent) }
+kbd { font: inherit; font-weight: 600 } .x { border: 0; background: none; color: var(--soft); font: inherit; width: 26px; height: 26px; border-radius: 8px; margin: 0 -8px 0 4px } .x:hover { background: var(--well); color: var(--text) } .bad { color: #d6455d }
+#now { font-variant-numeric: tabular-nums; padding: 14px 16px } #now b { display: block; margin-bottom: 2px }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px }
+footer { display: flex; justify-content: space-between; color: var(--soft); font-size: 12px; padding-top: 10px }
+@media (prefers-reduced-motion: reduce) { *, *::after { animation: none !important; transition: none !important } }
+#pages::-webkit-scrollbar { width: 10px } #pages::-webkit-scrollbar-thumb { background: color-mix(in srgb, var(--soft) 35%, transparent); border: 3px solid var(--bg); border-radius: 9px } #pages::-webkit-scrollbar-button { display: none }

@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<title>Owl Cursor</title>
+<link rel="stylesheet" href="page.css">
+<body>
+<main hidden>
+  <section id="stage">
+    <svg id="scene" viewBox="0 20 300 620" preserveAspectRatio="xMidYMax slice" aria-hidden="true">
+      <defs>
+        <linearGradient id="sky" x1="0" y1="0" x2="0" y2="1"><stop offset="0" class="sky-a"/><stop offset=".62" class="sky-b"/><stop offset="1" class="sky-c"/></linearGradient>
+        <radialGradient id="glow"><stop offset="0" class="glow-a"/><stop offset="1" class="glow-b"/></radialGradient>
+      </defs>
+      <rect width="300" height="640" fill="url(#sky)"/>
+      <g id="stars"></g>
+      <circle cx="222" cy="118" r="86" fill="url(#glow)"/><circle cx="222" cy="118" r="30" class="moon"/>
+      <path class="hill-a" d="M0 470 q40 -34 82 -20 t86 -14 t132 6 V640 H0z"/>
+      <g class="hill-b"><path d="M0 524 q70 -34 150 -20 t150 -14 V640 H0z"/><path id="firs" d=""/></g>
+      <g id="branch"><path class="bark" d="M-10 505 C60 496 90 503 150 501 S250 508 312 488 L312 502 C250 522 200 515 150 515 S50 511 -10 523z"/><path class="bark-light" d="M-10 507 C60 498 90 505 150 503 S250 510 312 490 L312 493 C250 513 200 506 150 506 S50 501 -10 511z"/>
+        <path class="bark" d="M236 508 q22 14 44 40 l-7 3 q-20 -22 -45 -34z"/><g class="leaf"><ellipse cx="282" cy="550" rx="11" ry="5" transform="rotate(48 282 550)"/><ellipse cx="268" cy="547" rx="10" ry="4.5" transform="rotate(100 268 547)"/><ellipse cx="24" cy="493" rx="10" ry="4.5" transform="rotate(-38 24 493)"/><ellipse cx="38" cy="492" rx="9" ry="4" transform="rotate(-80 38 492)"/></g>
+        <path id="snowcap" d="M-10 505 C60 496 90 503 150 501 S250 508 312 488 L312 495 q-14 9 -26 6 t-30 9 q-14 3 -24 -2 t-30 3 q-18 3 -30 -2 t-36 3 q-18 4 -34 -2 t-40 2 q-16 4 -30 0 t-42 6z"/></g>
+      <g id="lights" transform="translate(0 18)"></g>
+    </svg>
+    <canvas id="owl" tabindex="0" role="button"></canvas>
+    <p id="hint"></p>
+  </section>
+  <section id="side">
+    <div id="meet" hidden></div>
+    <nav role="tablist"></nav>
+    <div id="pages"></div>
+    <footer><span id="version"></span><button id="offer" hidden></button></footer>
+  </section>
+</main>
+<script src="words.js"></script>
+<script src="page.js"></script>

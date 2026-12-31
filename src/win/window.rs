@@ -49,7 +49,7 @@ unsafe extern "system" fn proc(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LRESULT
             SetWindowPos(h, null_mut(), r.left, r.top, r.right - r.left, r.bottom - r.top, SWP_NOZORDER | SWP_NOACTIVATE); a.fill_panel();
         }
         REBUILD => a.fill_panel(),
-        WM_CLOSE => { a.card.end_preview(); a.panel = None; if a.asked != Some(Answer::Asking) { a.asked = None; } DestroyWindow(h); }
+        WM_CLOSE => { a.card.end_preview(); a.panel = None; if a.asked != Some(Answer::Asking) { a.asked = None; } DestroyWindow(h); a.settings_closed(); }
         _ => return DefWindowProcW(h, m, w, l),
     }
     0
@@ -92,6 +92,8 @@ impl Panel {
 impl App {
     pub unsafe fn open_panel(&mut self) {
         if let Some(p) = &self.panel { SetForegroundWindow(p.hwnd); return; }
+        if self.open_page() { return; }
+        self.set.settled = true; // these controls have no such choice: it is in the icon's menu
         let mut at = POINT { x: 0, y: 0 }; GetCursorPos(&mut at);
         let mon = MonitorFromPoint(at, MONITOR_DEFAULTTONEAREST);
         let (mut dx, mut dy) = (96, 96); GetDpiForMonitor(mon, MDT_EFFECTIVE_DPI, &mut dx, &mut dy);
@@ -187,12 +189,14 @@ impl App {
 
     /// Who draws, and what it costs: the numbers to compare by switching the box above on and off.
     unsafe fn show_cost(&self) {
-        let Some(p) = &self.panel else { return }; let w = lang::resolve(self.set.lang).words(); let m = &self.meter;
+        if let Some(p) = &self.panel { SetWindowTextW(p.kid(COST), wide(&self.cost_text()).as_ptr()); }
+    }
+    pub unsafe fn cost_text(&self) -> String {
+        let w = lang::resolve(self.set.lang).words(); let m = &self.meter;
         let why = match self.card.state { State::None => w.no_card, State::Lost => w.lost_card, _ => "" };
         let who = if self.card.state == State::On { self.card.name() } else { w.processor };
         let load = self.card.busy().filter(|_| self.card.state == State::On).map(|ms| format!(", {:.1}% {}", ms * m.fps * 0.1, w.of_card)).unwrap_or_default();
-        let text = if m.fps == 0.0 { format!("{why}{who}") } else { format!("{why}{who}: {:.0} {}, {:.1}% {}{load}, {:.0} {}", m.fps, w.fps, m.core, w.of_core, m.memory, w.mb) };
-        SetWindowTextW(p.kid(COST), wide(&text).as_ptr());
+        if m.fps == 0.0 { format!("{why}{who}") } else { format!("{why}{who}: {:.0} {}, {:.1}% {}{load}, {:.0} {}", m.fps, w.fps, m.core, w.of_core, m.memory, w.mb) }
     }
     unsafe fn panel_changed(&mut self, i: i32, what: u32) {
         let Some(p) = &self.panel else { return }; let (kid, hwnd) = (p.kid(i), p.hwnd);
@@ -223,6 +227,7 @@ impl App {
             self.keys_taken[i] = vk != 0 && RegisterHotKey(self.host, i as i32 + 1, mods, vk) == 0;
         }
     }
+    pub unsafe fn drop_keys(&self) { for i in 0..self.set.keys.len() { UnregisterHotKey(self.host, i as i32 + 1); } }
     unsafe fn tell_keys(&self, refused: bool) {
         let Some(p) = &self.panel else { return }; let w = lang::resolve(self.set.lang).words();
         // The note under the shortcuts is the last one with this number.

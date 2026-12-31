@@ -118,6 +118,8 @@ impl Owl {
     fn crouching(&self) -> bool { matches!(self.trick, Some((Trick::Pounce, t)) if t < LEAP) }
     /// True when nothing is moving quickly, so the host can draw fewer frames.
     pub fn calm(&self) -> bool { !self.celebrating() && self.tangled.is_none() && self.gait == Gait::Stand && self.trick.is_none() && self.dizzy <= 0.0 && self.pet.is_none() && self.typing <= 0.0 && self.still > 1.5 && self.rig.v.iter().all(|v| v.abs() < 1.5) }
+    /// Awake with nothing else to do, so it looks at whatever is shown to it.
+    pub fn heeds(&self) -> bool { !self.asleep() && self.trick.is_none() && self.party.is_none() && self.tangled.is_none() && self.dizzy <= 0.0 && self.pet.is_none() }
     pub fn play(&mut self, t: Trick) {
         self.still = 0.0; self.next_fidget = 5.0;
         match t {

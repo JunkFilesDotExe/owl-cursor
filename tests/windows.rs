@@ -69,7 +69,7 @@ impl std::ops::DerefMut for Running { fn deref_mut(&mut self) -> &mut Child { &m
 fn shown(class: &str) -> bool { let h = find(class); !h.is_null() && unsafe { IsWindowVisible(h) } != 0 }
 fn start(appdata: &Path, settings: &str) -> Running { start_with(appdata, settings, "") }
 fn start_with(appdata: &Path, settings: &str, card: &str) -> Running {
-    let d = appdata.join("OwlCursor"); std::fs::create_dir_all(&d).unwrap(); std::fs::write(d.join("settings.txt"), format!("{settings}holidays=no\n")).unwrap(); // or these tests would go differently around New Year
+    let d = appdata.join("OwlCursor"); std::fs::create_dir_all(&d).unwrap(); std::fs::write(d.join("settings.txt"), format!("{settings}plain_settings=yes\nsettled=yes\nshown_home=yes\nholidays=no\n")).unwrap(); // or these tests would go differently around New Year
     let c = Running(Command::new(exe()).env("APPDATA", appdata).env("OWL_TEST_CARD", card).spawn().unwrap());
     wait_for("the owl's window", 8000, || shown("OwlCursorLayer") || shown("OwlCursorCard"));
     c

@@ -16,6 +16,7 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/cache@v4
         with: { path: "~/.cargo/registry\ntarget", key: "program-${{ hashFiles('Cargo.lock', '.github/workflows/windows.yml') }}" }
+      - run: rustup target add wasm32-unknown-unknown
       - run: cargo build --release --locked
       - run: cargo test --release --locked --bins --test windows --test single -- --nocapture
       - uses: actions/upload-artifact@v4
@@ -33,6 +34,8 @@ jobs:
       matrix:
         include:
           - { name: owl, test: "--lib --examples --test owl --test party --test update -- --nocapture" }
+          - { name: page, test: "--test page -- --nocapture --test-threads=1" }
+          - { name: install, test: "--features pretend-holidays --test install -- --nocapture --test-threads=1" }
           - { name: updater, test: "--features test-updates,pretend-holidays --test updater -- --nocapture --test-threads=1" }
           - { name: new-year, test: "--features pretend-holidays --test holidays -- --nocapture --test-threads=1 both_scenes not_now" }
           - { name: winter, test: "--features pretend-holidays --test holidays -- --nocapture --test-threads=1 --skip both_scenes --skip not_now" }
@@ -43,6 +46,13 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/cache@v4
         with: { path: "~/.cargo/registry\ntarget", key: "${{ matrix.name }}-${{ hashFiles('Cargo.lock', '.github/workflows/windows.yml') }}" }
+      - run: rustup target add wasm32-unknown-unknown
+      - name: Fetch released versions to come after
+        if: matrix.name == 'install'
+        run: |
+          New-Item -ItemType Directory -Force target/older | Out-Null
+          foreach ($v in "1.4.0", "1.6.0", "1.7.0") { Invoke-WebRequest "https://github.com/JunkFilesDotExe/owl-cursor/releases/download/v$v/owl-cursor.exe" -OutFile "target/older/$v.exe" }
+          "OWL_OLDER=target/older" >> $env:GITHUB_ENV
       - run: cargo test --profile quick --locked ${{ matrix.test }}
   # The card against the processor, and the shaders compiled afresh. If they changed, the log shows the new ones.
   card:
@@ -52,6 +62,7 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/cache@v4
         with: { path: "~/.cargo/registry\ntarget", key: "card-${{ hashFiles('Cargo.lock', '.github/workflows/windows.yml') }}" }
+      - run: rustup target add wasm32-unknown-unknown
       - run: cargo test --profile quick --locked --test gpu -- --nocapture
       - name: Compile the shaders afresh and show them if they changed
         if: always()

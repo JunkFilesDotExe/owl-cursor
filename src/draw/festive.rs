@@ -19,9 +19,6 @@ pub(super) fn hat(x: &[f32; N], head: &Ellipsoid, z: f32, near_tuft: Option<(f32
     let flat = |p: V3| (p.x, p.y);
     // It hides behind the head only once we look at the head from below.
     let z = if axis > -0.35 { z + 0.2 } else { z - 0.3 };
-    // As much of a band round it as can be seen: half from the side, all of it from the top.
-    let sees = lerp(1.35, PI, smooth((axis - 0.45) * 4.0));
-    let band = |r: f32, b: f32, w: f32, rgb: u32| Mark::Line((0..=12).map(|i| flat(ring(r, b, (i as f32 / 6.0 - 1.0) * sees))).collect(), w, rgb);
     if x[HAT] < 1.5 {
         let (r, rim) = (9.6, Some(0x7d1a26)); let f = 1.15 + x[FLOP].clamp(-1.0, 1.0) * 0.9; let side = -1.0;
         let along = |from: (f32, f32), a: f32, l: f32| (from.0 + side * a.sin() * l, from.1 + a.cos() * l);
@@ -33,14 +30,24 @@ pub(super) fn hat(x: &[f32; N], head: &Ellipsoid, z: f32, near_tuft: Option<(f32
         let [far, near] = fur; let edge = Some(0xb7a9b0);
         parts.push(Part { z, solids: far, marks: vec![], rim: edge, over: None });
         let tail = Solid::Skin(vec![(at(mid.0, mid.1, 0.), 5.6), (at(bend.0, bend.1, 0.), 3.6)]); let tip = Solid::Skin(vec![(at(bend.0, bend.1, 0.), 3.6), (at(end.0, end.1, 0.), 2.0)]);
-        parts.push(Part { z: z + 0.02, solids: vec![(Solid::Hull(cone), RED), (tail, RED), (tip, RED)], marks: vec![], rim, over: None });
+        parts.push(Part { z: z + 0.02, solids: vec![(Solid::hull(&cone), RED), (tail, RED), (tip, RED)], marks: vec![], rim, over: None });
         parts.push(Part { z: z + 0.04, solids: near, marks: vec![], rim: edge, over: None });
         let ball = at(end.0 + side * (f + 0.75).sin() * 2.0, end.1 + (f + 0.75).cos() * 2.0, 0.); parts.push(Part { z: z + 0.05, solids: vec![(Solid::Skin(vec![(ball, 4.2), (ball, 4.2)]), FUR)], marks: vec![], rim: edge, over: None });
     } else {
-        let (r, tall) = (9.0, 27.0); let wide = |b: f32| r * (1.0 - b / (tall + 2.0));
+        let (r, tall) = (9.0, 27.0);
         let mut cone: Vec<(V3, f32)> = (0..16).map(|i| (ring(r, 0.0, i as f32 / 16.0 * TAU), 0.6)).collect(); cone.push((at(0., tall, 0.), 1.2));
-        let marks = [(6.0, YELLOW), (12.5, PINK), (19.0, YELLOW)].map(|(b, c)| band(wide(b) - 1.0, b, 2.6, c)).into();
-        parts.push(Part { z, solids: vec![(Solid::Hull(cone), TEAL)], marks, rim: Some(0x0d5f58), over: None });
+        // A stripe runs from one edge of what we see of the cone to the other. The true curve of a cone that leans
+        // towards us looks like a hook, so it is drawn flatter, until the cone all but points at us.
+        let turn = (-0.31 * axis / (1.0 - axis * axis).max(1e-4).sqrt()).clamp(-1.0, 1.0).acos(); let truly = smooth((axis - 0.88) * 14.0);
+        let stripe = |(b, c): (f32, u32)| {
+            let r = 9.6 - 0.31 * b; let (from, to, mid) = (flat(ring(r, b, -turn)), flat(ring(r, b, turn)), flat(ring(r, b, 0.0)));
+            let sag = (mid.0 - (from.0 + to.0) * 0.5, mid.1 - (from.1 + to.1) * 0.5); let wide = (to.0 - from.0).hypot(to.1 - from.1); let ends = lerp(1.0 - 2.0 / wide.max(4.0), 1.0, truly); // round ends, up to the edge
+            let flatter = (0.2 * wide / sag.0.hypot(sag.1).max(0.01)).min(1.0);
+            Mark::Line((0..=14).map(|i| { let t = (i as f32 / 7.0 - 1.0) * ends; let bow = (1.0 - t * t) * flatter; let real = flat(ring(r, b, t * turn));
+                (lerp((from.0 + to.0) * 0.5 + (to.0 - from.0) * 0.5 * t + sag.0 * bow, real.0, truly), lerp((from.1 + to.1) * 0.5 + (to.1 - from.1) * 0.5 * t + sag.1 * bow, real.1, truly)) }).collect(), 2.6, c)
+        };
+        let marks = if turn > 0.3 { [(6.0, YELLOW), (12.5, PINK), (19.0, YELLOW)].map(stripe).into() } else { vec![] };
+        parts.push(Part { z, solids: vec![(Solid::hull(&cone), TEAL)], marks, rim: Some(0x0d5f58), over: None });
         let top = at(0., tall + 1.0, 0.); let tuftlet = |a: f32| { let (s, c) = a.sin_cos(); (v3(top.x + s * 3.4, top.y + c * 3.4, top.z), 1.5) };
         parts.push(Part { z: z + 0.03, solids: (0..6).map(|i| (Solid::Skin(vec![(top, 1.8), tuftlet(i as f32 / 6.0 * TAU)]), PINK)).collect(), marks: vec![], rim: Some(0xa82f58), over: None });
     }
@@ -84,7 +91,7 @@ pub(super) fn board(x: &[f32; N], s: f32, hand: V3, z: f32, parts: &mut Vec<Part
     let plank = [(-1.0, -1.0), (1.0, -1.0), (1.0, 1.0), (-1.0, 1.0)].map(|(a, b)| ball(at(a * (w - c), b * (h - c)), c * k)).to_vec();
     let ink = if n < 2.5 && says < 4 { 0xe8590c } else { 0x5b3a1e };
     let marks = digits.iter().enumerate().map(|(i, d)| { let left = -w + 9.0 + i as f32 * (big + gap); Mark::Line(digit(*d).iter().map(|(a, b)| at(left + a * big, (b - 0.8) * big)).collect(), big * 0.26 * k, ink) }).collect();
-    parts.push(Part { z: z + 0.1, solids: vec![(Solid::Hull(plank), wood)], marks, rim, over: None });
+    parts.push(Part { z: z + 0.1, solids: vec![(Solid::hull(&plank), wood)], marks, rim, over: None });
 }
 
 /// A paper horn that rolls out when it is blown.
@@ -134,7 +141,7 @@ pub(super) fn snow_on_head(x: &[f32; N], head: &Ellipsoid, z: f32, parts: &mut V
     let side = up.cross(v3(0., 0., 1.)).unit(); let ahead = side.cross(up); let wide = lerp(0.30, 0.86, smooth(k * 1.3)); let deep = lerp(0.6, 2.4, k);
     let on = |a: f32, w: f32| { let d = up * w.cos() + (side * a.cos() + ahead * a.sin()) * w.sin(); let q = d.div(head.r); head.c + head.m * (d * (1.0 / q.len())) };
     let mut cap: Vec<(V3, f32)> = (0..14).map(|i| (on(i as f32 / 14.0 * TAU, wide), deep * 0.6)).collect(); cap.extend((0..8).map(|i| (on(i as f32 / 8.0 * TAU, wide * 0.55), deep * 1.05))); cap.push((on(0.0, 0.0), deep * 1.15));
-    let mut solids = vec![(Solid::Hull(cap), SNOW_WHITE)];
+    let mut solids = vec![(Solid::hull(&cap), SNOW_WHITE)];
     for (i, l) in [0.16f32, 0.05, 0.20, 0.10, 0.02, 0.18, 0.07, 0.14, 0.03].into_iter().enumerate() { let a = (i as f32 + 0.3) / 9.0 * TAU; if (on(a, wide) - head.c).z > -4.0 { solids.push((Solid::Skin(vec![(on(a, wide * 0.9), deep * 0.9), (on(a, wide + l * k), deep * 0.72)]), SNOW_WHITE)); } }
     parts.push(Part { z: z + 0.1, solids, marks: vec![], rim: Some(SHADE), over: None });
 }

@@ -26,6 +26,7 @@ jobs:
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           if ($out -contains "v$v") { throw "v$v is out already" }
           "VERSION=$v" >> $env:GITHUB_ENV
+      - run: rustup target add wasm32-unknown-unknown
       - run: cargo build --release --locked
       - run: cargo test --release --locked -- --nocapture
       - name: Sign

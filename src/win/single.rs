@@ -14,7 +14,7 @@ pub enum Start { Alone, /** An older owl made way. */ Replaced, /** Leave it to 
 pub fn start(updated: bool) -> Start {
     let began = Instant::now(); let mut old: Option<(u32, Option<String>)> = None;
     loop {
-        if first() { let Some((_, exe)) = old else { return Start::Alone }; if let Some(e) = exe { settings::move_autostart(&e); } return Start::Replaced; }
+        if first() { let Some((_, exe)) = old else { return Start::Alone }; if let Some(e) = exe { settings::take_over_autostart(&e); } return Start::Replaced; }
         let other = unsafe { FindWindowW(wide(HOST_CLASS).as_ptr(), std::ptr::null()) };
         if began.elapsed() > Duration::from_secs(8) { return Start::Another(other); }
         if !other.is_null() {
@@ -34,12 +34,12 @@ fn first() -> bool { unsafe {
     let h = CreateMutexW(std::ptr::null(), 1, wide("Local\\OwlCursor.single").as_ptr()); if GetLastError() != ERROR_ALREADY_EXISTS { return true; }
     CloseHandle(h); false
 } }
-fn program(pid: u32) -> Option<String> { unsafe {
+pub fn program(pid: u32) -> Option<String> { unsafe {
     let h = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid); if h.is_null() { return None; } let mut b = [0u16; 2048]; let mut n = b.len() as u32;
     let ok = QueryFullProcessImageNameW(h, 0, b.as_mut_ptr(), &mut n) != 0; CloseHandle(h); ok.then(|| String::from_utf16_lossy(&b[..n as usize]))
 } }
 /// The version a program carries, read from the file without running any of it.
-fn version(exe: &str) -> Option<Version> { unsafe {
+pub fn version(exe: &str) -> Option<Version> { unsafe {
     let m = LoadLibraryExW(wide(exe).as_ptr(), std::ptr::null_mut(), LOAD_LIBRARY_AS_DATAFILE | LOAD_LIBRARY_AS_IMAGE_RESOURCE); if m.is_null() { return None; }
     let r = FindResourceW(m, 1 as _, 16 as _); let (p, n) = (LockResource(LoadResource(m, r)).cast::<u8>(), SizeofResource(m, r) as usize);
     let v = (!r.is_null() && !p.is_null()).then(|| std::slice::from_raw_parts(p, n)).and_then(|b| {

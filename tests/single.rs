@@ -21,7 +21,7 @@ fn labelled(dir: &Path, v: [u16; 3]) -> PathBuf {
     let mut b = std::fs::read(env!("CARGO_BIN_EXE_owl-cursor")).unwrap(); let at = b.windows(8).position(|w| w == [0xbd, 0x04, 0xef, 0xfe, 0, 0, 1, 0]).expect("the program carries a version");
     for (i, n) in [(10, v[0]), (8, v[1]), (14, v[2])] { b[at + i..at + i + 2].copy_from_slice(&n.to_le_bytes()); } let p = dir.join(format!("owl {}.{}.{}.exe", v[0], v[1], v[2])); std::fs::write(&p, b).unwrap(); p
 }
-fn folder(name: &str) -> PathBuf { let d = std::env::temp_dir().join(format!("owl {name} {}", std::process::id())); std::fs::create_dir_all(d.join("OwlCursor")).unwrap(); std::fs::write(d.join("OwlCursor/settings.txt"), "greeted=yes\nlanguage=en\ncolour=snowy\nhide_arrow=yes\nholidays=no\ncheck_for_updates=no\n").unwrap(); d }
+fn folder(name: &str) -> PathBuf { let d = std::env::temp_dir().join(format!("owl {name} {}", std::process::id())); std::fs::create_dir_all(d.join("OwlCursor")).unwrap(); std::fs::write(d.join("OwlCursor/settings.txt"), "greeted=yes\nplain_settings=yes\nsettled=yes\nshown_home=yes\nlanguage=en\ncolour=snowy\nhide_arrow=yes\nholidays=no\ncheck_for_updates=no\n").unwrap(); d }
 /// What starts with Windows. Whatever was there comes back afterwards.
 struct Startup(Option<Vec<u16>>);
 const RUN: &str = r"Software\Microsoft\Windows\CurrentVersion\Run";

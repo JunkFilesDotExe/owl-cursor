@@ -23,7 +23,7 @@ It also has moods:
 
 ## Use it
 
-Run `owl-cursor.exe`. There is nothing to install. A newer version takes the place of an older one that is running. The file is unsigned, so Windows SmartScreen may warn about it.
+Run `owl-cursor.exe`. The first time, the settings open and you choose: **Just run it** leaves everything as it is, and **Install** copies the owl into your own folder and adds it to the Start menu and to Windows' list of installed apps. It needs no administrator, and removing it there removes all of it. It asks about your settings. Then the owl flies to its icon and shows you where it lives. A newer version takes the place of an older one that is running. The file is unsigned, so Windows SmartScreen may warn about it.
 
 Right-click the owl's icon near the clock for:
 
@@ -35,12 +35,14 @@ Right-click the owl's icon near the clock for:
 - **Hide the arrow:** the owl becomes the pointer, and a small orange dot marks the exact click point
 - **Start with Windows:** off unless you turn it on
 - **Language:** follows Windows, or pick English or Russian
-- **Settings:** all of this in one window, plus any size from 40% to 200%, full frame rate even when the owl rests or sleeps, shortcuts for pausing and for a trick, and a trial of drawing with the graphics card
+- **Settings:** all of this in one window with an owl to play with, plus any size from 40% to 200%, full frame rate even when the owl rests or sleeps, shortcuts for pausing and for a trick, and drawing with the graphics card
 - **Pause** and **Quit**
 
 Can't find the icon? Start `owl-cursor.exe` again and the settings open.
 
-Every click goes through the owl to whatever is under it. The owl steps aside for full-screen games. It cannot tell what you type: it only sees the time of the latest input, never which key, and stores none of it. If you set a shortcut, Windows tells it when that one combination is pressed, and nothing else. It keeps one file, `%APPDATA%\OwlCursor\settings.txt`.
+Every click goes through the owl to whatever is under it. The owl steps aside for full-screen games. It cannot tell what you type: it only sees the time of the latest input, never which key, and stores none of it. If you set a shortcut, Windows tells it when that one combination is pressed, and nothing else. It keeps its settings in one file, `%APPDATA%\OwlCursor\settings.txt`.
+
+The settings window is a small web page inside the program, shown by the WebView2 that comes with Windows. It loads nothing from the internet and runs only while it is open. WebView2 keeps its own files in `%LOCALAPPDATA%\OwlCursor`. If it is missing or makes trouble, the owl has a plain window instead: write `plain_settings=yes` into the settings file.
 
 ## Updates
 
@@ -65,6 +67,7 @@ The feet belong to the ground: a planted foot stays exactly where it is on the s
 ## Build
 
 ```
+rustup target add wasm32-unknown-unknown   # the owl on the settings page
 cargo build --release
 cargo test --release
 ```
