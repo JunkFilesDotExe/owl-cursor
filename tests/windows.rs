@@ -147,19 +147,37 @@ fn whole_program() {
     wait_for("the second copy to leave", 5000, || find("OwlCursorHost") != null_mut()); nap(1000);
     assert!(second.try_wait().unwrap().is_some() && owl.try_wait().unwrap().is_none());
 
-    // 4. Cost.
-    go(500, 500); nap(4000); let c0 = cpu_ms(&owl); nap(5000); let idle = (cpu_ms(&owl) - c0) as f32 / 50.0;
-    let c0 = cpu_ms(&owl); let t = std::time::Instant::now();
-    for n in 0..200 { let a = n as f32 * 0.09; go(500 + (a.cos() * 250.0) as i32, 380 + (a.sin() * 200.0) as i32); nap(15); }
-    let busy = (cpu_ms(&owl) - c0) as f32 / t.elapsed().as_millis() as f32 * 100.0;
-    println!("COST: {idle:.1}% of one core at rest, {busy:.1}% while flying, {:.1} MB private memory", mem_mb(&owl));
+    // That opens the settings window. Change things in it the way a person would.
+    let panel = || find("OwlCursorSettings"); let kid = |i| unsafe { GetDlgItem(panel(), i) };
+    let saved = |what: &str| std::fs::read_to_string(appdata.join("OwlCursor/settings.txt")).unwrap_or_default().contains(what);
+    let click = |h: HWND, right: i32| { let mut r = RECT { left: 0, top: 0, right: 0, bottom: 0 }; unsafe { GetWindowRect(h, &mut r); } go(if right > 0 { r.right - right } else { r.left + 8 }, (r.top + r.bottom) / 2); nap(120); mouse(MOUSEEVENTF_LEFTDOWN, 0, 0, 0); nap(40); mouse(MOUSEEVENTF_LEFTUP, 0, 0, 0); nap(250); };
+    assert!(!panel().is_null() && unsafe { IsWindowVisible(panel()) } != 0, "no settings window"); shoot(&shots, "4-settings-ru");
+    click(kid(13), 0); wait_for("high performance to be saved", 2000, || saved("high_performance=yes"));
+    click(kid(11), 20); wait_for("the size to be saved", 2000, || !saved("size=Medium"));
+    let pick = |i: i32, n: usize| unsafe { SendMessageW(kid(i), CB_SETCURSEL, n, 0); PostMessageW(panel(), WM_COMMAND, (i as usize) | (CBN_SELCHANGE as usize) << 16, kid(i) as LPARAM); nap(400); };
+    pick(10, 1); wait_for("the colour to be saved", 2000, || saved("colour=Tawny"));
+    pick(12, 1); wait_for("the language to be saved", 2000, || saved("language=en"));
+    click(kid(20), 20); let down = |vk: u16, up| { let i = INPUT { r#type: INPUT_KEYBOARD, Anonymous: INPUT_0 { ki: KEYBDINPUT { wVk: vk, wScan: 0, dwFlags: up, time: 0, dwExtraInfo: 0 } } }; unsafe { SendInput(1, &i, size_of::<INPUT>() as i32); } nap(50); };
+    let combo = || { for (k, up) in [(VK_CONTROL, 0), (VK_MENU, 0), (0x4F, 0), (0x4F, KEYEVENTF_KEYUP), (VK_MENU, KEYEVENTF_KEYUP), (VK_CONTROL, KEYEVENTF_KEYUP)] { down(k, up); } nap(300); };
+    combo(); shoot(&shots, "4-settings-en"); let typed = saved("pause_shortcut=1615"); println!("shortcut typed into its box: {typed}"); // Ctrl+Alt+O
+    click(kid(21), 20); combo(); shoot(&shots, "4-settings-taken");
+    let says = |t: &str| unsafe { let mut h = GetWindow(panel(), GW_CHILD); let mut any = false; while !h.is_null() { let mut b = [0u16; 200]; let n = GetWindowTextW(h, b.as_mut_ptr(), 200); any |= String::from_utf16_lossy(&b[..n as usize]).contains(t); h = GetWindow(h, GW_HWNDNEXT); } any };
+    println!("told that the shortcut is taken: {}", says("already in use")); assert!(saved("trick_shortcut=0"), "two actions on one shortcut");
+    click(kid(2), 0); wait_for("the settings window to close", 2000, || panel().is_null());
+    if typed {
+        let up = || unsafe { IsWindowVisible(find("OwlCursorLayer")) } != 0;
+        let mut tries = 0; while up() && tries < 3 { combo(); nap(300); tries += 1; } // Wine loses the first one
+        println!("the shortcut paused the owl on try {tries}"); assert!(!up(), "the shortcut does not pause the owl");
+        combo(); wait_for("the shortcut to wake the owl", 2000, up);
+    }
+
     quit(&mut owl);
 
     // Wine only pretends to change the system pointers, so the rest needs the real thing.
     let wine = unsafe { windows_sys::Win32::System::LibraryLoader::GetProcAddress(windows_sys::Win32::System::LibraryLoader::GetModuleHandleW(wide("ntdll.dll").as_ptr()), c"wine_get_version".as_ptr().cast()) };
     if wine.is_some() { println!("SKIPPED under Wine: hiding and restoring the arrow"); let _ = std::fs::remove_dir_all(&appdata); return; }
 
-    // 5. Being the pointer: the arrow goes, and comes back however the program ends.
+    // 4. Being the pointer: the arrow goes, and comes back however the program ends.
     let hide = "greeted=yes\nhide_arrow=yes\ncolour=Tawny\n";
     go(400, 420); let mut owl = start(&appdata, hide); wait_for("the arrow to hide", 4000, || !arrow_visible()); nap(600); shoot(&shots, "5-owl-is-pointer");
     quit(&mut owl); wait_for("the arrow after quitting", 4000, arrow_visible);
@@ -188,4 +206,23 @@ fn never_looks_stuck() {
     println!("STUCK in {stuck} of 130 looks");
     quit(&mut owl); let _ = std::fs::remove_dir_all(&appdata);
     assert_eq!(stuck, 0);
+}
+
+/// Not a check, a measurement: how much of the computer the owl uses, as it comes and with high performance on.
+#[test]
+fn what_it_costs() {
+    let _desk = DESK.lock().unwrap_or_else(|e| e.into_inner());
+    unsafe { SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2); }
+    let appdata = std::env::temp_dir().join(format!("owl-cost-{}", std::process::id()));
+    let hz = { let mut m: DEVMODEW = unsafe { std::mem::zeroed() }; m.dmSize = size_of::<DEVMODEW>() as u16; unsafe { EnumDisplaySettingsW(null(), ENUM_CURRENT_SETTINGS, &mut m); } m.dmDisplayFrequency };
+    for fast in ["no", "yes"] {
+        go(500, 500); let mut owl = start(&appdata, &format!("greeted=yes\nhigh_performance={fast}\n"));
+        nap(2500); let c0 = cpu_ms(&owl); nap(3000); let idle = (cpu_ms(&owl) - c0) as f32 / 30.0;
+        let c0 = cpu_ms(&owl); let t = std::time::Instant::now();
+        for n in 0..200 { let a = n as f32 * 0.09; go(500 + (a.cos() * 250.0) as i32, 380 + (a.sin() * 200.0) as i32); nap(15); }
+        let busy = (cpu_ms(&owl) - c0) as f32 / t.elapsed().as_millis() as f32 * 100.0;
+        println!("COST, high performance {fast}, {hz} Hz screen: {idle:.1}% of one core standing, {busy:.1}% flying, {:.1} MB memory", mem_mb(&owl));
+        quit(&mut owl);
+    }
+    let _ = std::fs::remove_dir_all(&appdata);
 }

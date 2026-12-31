@@ -3,7 +3,7 @@ use owl::{draw::*, rig::SIZE, Input, Owl};
 use std::time::Instant;
 use tiny_skia::Pixmap;
 fn main() {
-    println!("{:<34}{:>8}{:>8}{:>8}{:>8}   microseconds", "", "typical", "99%", "worst", "move");
+    println!("{:<34}{:>8}{:>8}{:>8}{:>8}   microseconds{:>14}{:>8}   of one core", "", "typical", "99%", "worst", "move", "120 fps", "240 fps");
     for (name, k) in [("Medium, 100% scaling", 0.74f32), ("Large, 150% scaling", 1.5), ("Huge, 200% scaling", 3.0)] {
         for (what, speed) in [("standing", 0.0f32), ("walking", 110.0), ("flying", 900.0)] {
             let mut o = Owl::new(5); let (l, t) = ((REACH.0 * k).ceil(), (REACH.1 * k).ceil());
@@ -17,7 +17,8 @@ fn main() {
                 if f > 20 { all.push(s.elapsed().as_secs_f64() * 1e6); }
             }
             all.sort_by(f64::total_cmp);
-            println!("{:<34}{:>8.0}{:>8.0}{:>8.0}{:>8.0}", format!("{name}, {what}"), all[all.len() / 2], all[all.len() * 99 / 100], all[all.len() - 1], mv / n as f64 * 1e6);
+            let mean = all.iter().sum::<f64>() / all.len() as f64;
+            println!("{:<34}{:>8.0}{:>8.0}{:>8.0}{:>8.0}{:>28.0}%{:>7.0}%", format!("{name}, {what}"), all[all.len() / 2], all[all.len() * 99 / 100], all[all.len() - 1], mv / n as f64 * 1e6, mean * 0.012, mean * 0.024);
         }
     }
 }

@@ -28,12 +28,16 @@ Right-click the owl's icon near the clock for:
 - **Size:** Small to Huge
 - **Do a trick**
 - **Ball of yarn:** something to push around
+- **High performance:** draw at every refresh of the screen. Smoother on fast screens, but uses more of the processor
 - **Hide the arrow:** the owl becomes the pointer, and a small orange dot marks the exact click point
 - **Start with Windows:** off unless you turn it on
 - **Language:** follows Windows, or pick English or Russian
+- **Settings:** all of this in one window, plus any size from 40% to 200%, and shortcuts for pausing and for a trick
 - **Pause** and **Quit**
 
-Every click goes through the owl to whatever is under it. The owl steps aside for full-screen games. It never uses the network. It cannot tell what you type: it only sees the time of the latest input, never which key, and stores none of it. It keeps one file, `%APPDATA%\OwlCursor\settings.txt`.
+Can't find the icon? Start `owl-cursor.exe` again and the settings open.
+
+Every click goes through the owl to whatever is under it. The owl steps aside for full-screen games. It never uses the network. It cannot tell what you type: it only sees the time of the latest input, never which key, and stores none of it. If you set a shortcut, Windows tells it when that one combination is pressed, and nothing else. It keeps one file, `%APPDATA%\OwlCursor\settings.txt`.
 
 If the arrow ever stays hidden, start the owl again and quit it from its menu, or sign out and in.
 
@@ -44,7 +48,7 @@ There are no drawn frames. The owl is a skeleton in 3D: a body, a head that turn
 - `src/rig.rs`: the parts and their springs
 - `src/brain.rs`: what the owl decides to do
 - `src/draw.rs` and `src/ink.rs`: turn the skeleton into a picture
-- `src/win/`: the see-through window, tray menu, and the guard that puts the arrow back. The window's thread never waits for another program; `scout.rs` does that on its own thread
+- `src/win/`: the see-through window, tray menu, settings window, and the guard that puts the arrow back. The window's thread never waits for another program; `scout.rs` does that on its own thread
 
 The feet belong to the ground: a planted foot stays exactly where it is on the screen while the body passes over it, then swings ahead.
 

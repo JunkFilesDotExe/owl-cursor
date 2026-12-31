@@ -1,0 +1,207 @@
+//! The settings window: ordinary Windows controls, next to an owl in the chosen colour that watches the pointer.
+//!
+//! Every change takes effect at once, so there is nothing to confirm. The window exists only while it is open.
+use super::{app, id, lang, layer, settings::*, wide, App};
+use owl::{draw::*, rig::*};
+use std::ptr::{null, null_mut};
+use std::time::Instant;
+use tiny_skia::{Color, Pixmap};
+use windows_sys::Win32::Foundation::*;
+use windows_sys::Win32::Graphics::Gdi::*;
+use windows_sys::Win32::UI::{Controls::*, HiDpi::*, Input::KeyboardAndMouse::*, WindowsAndMessaging::*};
+
+pub const CLASS: &str = "OwlCursorSettings";
+const REBUILD: u32 = WM_APP + 1;
+const TBM_GETPOS: u32 = WM_USER; // missing from windows-sys
+const COLOUR: i32 = 10; const SIZE_BAR: i32 = 11; const LANGUAGE: i32 = 12; const FAST: i32 = 13; const YARN: i32 = 14; const HIDE: i32 = 15; const AUTO: i32 = 16;
+const KEY: i32 = 20; const NOTE: i32 = 30;
+/// Layout, in units of 1/96 inch.
+const STRIP: i32 = 190; const WIDE: i32 = 560; const TALL: i32 = 452;
+
+pub struct Panel { pub hwnd: HWND, dpi: i32, fonts: [HFONT; 2], look: (f32, f32), born: Instant, focus: HWND, pix: Pixmap, dc: HDC, bmp: HBITMAP, bits: *mut u8 }
+impl Drop for Panel { fn drop(&mut self) { unsafe { for f in self.fonts { DeleteObject(f); } DeleteDC(self.dc); if !self.bmp.is_null() { DeleteObject(self.bmp); } } } }
+
+pub unsafe fn register(inst: HINSTANCE) {
+    let icc = INITCOMMONCONTROLSEX { dwSize: size_of::<INITCOMMONCONTROLSEX>() as u32, dwICC: ICC_BAR_CLASSES | ICC_HOTKEY_CLASS | ICC_STANDARD_CLASSES };
+    InitCommonControlsEx(&icc);
+    let name = wide(CLASS);
+    RegisterClassW(&WNDCLASSW { lpfnWndProc: Some(proc), hInstance: inst, lpszClassName: name.as_ptr(), hCursor: LoadCursorW(null_mut(), IDC_ARROW), hIcon: LoadIconW(inst, 1 as _), hbrBackground: GetStockObject(WHITE_BRUSH), ..std::mem::zeroed() });
+}
+
+unsafe extern "system" fn proc(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LRESULT {
+    let Some(a) = app() else { return DefWindowProcW(h, m, w, l) };
+    if !a.panel.as_ref().is_some_and(|p| p.hwnd == h) { return DefWindowProcW(h, m, w, l); }
+    match m {
+        WM_COMMAND => a.panel_changed((w & 0xFFFF) as i32, (w >> 16) as u32),
+        WM_HSCROLL => {
+            a.set.scale = SendMessageW(l as HWND, TBM_GETPOS, 0, 0) as f32 * 0.05; a.show_scale();
+            if (w & 0xFFFF) as u32 == TB_ENDTRACK { a.save(); }
+        }
+        WM_TIMER => { let p = a.panel.as_ref().unwrap(); let r = RECT { left: 0, top: 0, right: p.px(STRIP), bottom: p.px(TALL) }; InvalidateRect(h, &r, 0); }
+        WM_PAINT => { let theme = THEMES[a.set.theme].1; a.panel.as_mut().unwrap().paint(theme); }
+        WM_CTLCOLORSTATIC => { SetTextColor(w as HDC, if GetDlgCtrlID(l as HWND) == NOTE { 0x6b5f56 } else { 0x2a211c }); SetBkMode(w as HDC, TRANSPARENT as i32); return GetStockObject(WHITE_BRUSH) as LRESULT; }
+        // Dragging the window takes over the message loop; keep the owl alive meanwhile.
+        WM_ENTERSIZEMOVE | WM_ENTERMENULOOP => { SetTimer(a.host, 1, 15, None); }
+        WM_EXITSIZEMOVE | WM_EXITMENULOOP => { KillTimer(a.host, 1); }
+        WM_ACTIVATE => { let p = a.panel.as_mut().unwrap(); if w & 0xFFFF == 0 { p.focus = GetFocus(); } else if !p.focus.is_null() { SetFocus(p.focus); } }
+        WM_DPICHANGED => {
+            let r = &*(l as *const RECT); a.panel.as_mut().unwrap().dpi = (w & 0xFFFF) as i32;
+            SetWindowPos(h, null_mut(), r.left, r.top, r.right - r.left, r.bottom - r.top, SWP_NOZORDER | SWP_NOACTIVATE); a.fill_panel();
+        }
+        REBUILD => a.fill_panel(),
+        WM_CLOSE => { a.panel = None; DestroyWindow(h); }
+        _ => return DefWindowProcW(h, m, w, l),
+    }
+    0
+}
+
+impl Panel {
+    fn px(&self, v: i32) -> i32 { (v * self.dpi + 48) / 96 }
+    unsafe fn kid(&self, i: i32) -> HWND { GetDlgItem(self.hwnd, i) }
+
+    unsafe fn paint(&mut self, theme: Theme) {
+        let (w, h) = (self.px(STRIP), self.px(TALL)); let k = self.dpi as f32 / 96.0 * 1.85;
+        let mut ps = std::mem::zeroed(); let dc = BeginPaint(self.hwnd, &mut ps);
+        if self.pix.width() as i32 != w || self.bmp.is_null() {
+            let (b, bits) = layer::dib(w, h);
+            if let (false, Some(p)) = (b.is_null(), Pixmap::new(w as u32, h as u32)) { SelectObject(self.dc, b); if !self.bmp.is_null() { DeleteObject(self.bmp); } (self.bmp, self.bits, self.pix) = (b, bits, p); }
+        }
+        if !self.bmp.is_null() {
+            let mut at = POINT { x: 0, y: 0 }; GetCursorPos(&mut at); ScreenToClient(self.hwnd, &mut at);
+            let (ox, oy) = (w as f32 * 0.5, h as f32 * 0.66);
+            let aim = |v: f32| (v / (260.0 * k)).clamp(-1.0, 1.0); let (tx, ty) = (aim(at.x as f32 - ox), aim(oy - 62.0 * k - at.y as f32));
+            self.look = (lerp(self.look.0, tx, 0.22), lerp(self.look.1, ty, 0.22));
+            let mut x = REST; let (gx, gy) = self.look; let t = self.born.elapsed().as_secs_f32();
+            x[YAW] = gx * 0.45; x[HYAW] = gx * 1.0; x[HPITCH] = -gy * 0.4; x[GX] = gx; x[GY] = gy; x[SQUASH] = (t * 2.2).sin() * 0.012;
+            if t % 4.3 > 4.15 { x[LID] = 1.0; }
+            self.pix.fill(Color::from_rgba8(222, 228, 236, 255));
+            draw_owl(&mut Canvas { px: &mut self.pix, ox, oy, k, alpha: 1.0 }, &x, theme, &[]);
+            layer::copy_bgra(&self.pix, self.bits);
+            BitBlt(dc, 0, 0, w, h, self.dc, 0, 0, SRCCOPY);
+        }
+        EndPaint(self.hwnd, &ps);
+    }
+}
+
+impl App {
+    pub unsafe fn open_panel(&mut self) {
+        if let Some(p) = &self.panel { SetForegroundWindow(p.hwnd); return; }
+        let mut at = POINT { x: 0, y: 0 }; GetCursorPos(&mut at);
+        let mon = MonitorFromPoint(at, MONITOR_DEFAULTTONEAREST);
+        let (mut dx, mut dy) = (96, 96); GetDpiForMonitor(mon, MDT_EFFECTIVE_DPI, &mut dx, &mut dy);
+        let mut mi = MONITORINFO { cbSize: size_of::<MONITORINFO>() as u32, ..std::mem::zeroed() }; GetMonitorInfoW(mon, &mut mi);
+        let dpi = dx as i32; let style = WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU | WS_CLIPCHILDREN;
+        let mut r = RECT { left: 0, top: 0, right: (WIDE * dpi + 48) / 96, bottom: (TALL * dpi + 48) / 96 };
+        AdjustWindowRectExForDpi(&mut r, style, 0, 0, dx);
+        let (w, h, a) = (r.right - r.left, r.bottom - r.top, mi.rcWork);
+        let hwnd = CreateWindowExW(0, wide(CLASS).as_ptr(), wide("Owl Cursor").as_ptr(), style, (a.left + a.right - w) / 2, (a.top + a.bottom - h) / 2, w, h, null_mut(), null_mut(), self.inst, null());
+        let Some(pix) = Pixmap::new(1, 1) else { return }; if hwnd.is_null() { return; }
+        self.panel = Some(Panel { hwnd, dpi, fonts: [null_mut(); 2], look: (0.0, 0.0), born: Instant::now(), focus: null_mut(), pix, dc: CreateCompatibleDC(null_mut()), bmp: null_mut(), bits: null_mut() });
+        self.fill_panel();
+        SetTimer(hwnd, 1, 33, None); ShowWindow(hwnd, SW_SHOW); SetForegroundWindow(hwnd);
+    }
+
+    /// Put the controls in: when it opens, and again when the language or the scaling changes.
+    unsafe fn fill_panel(&mut self) {
+        let words = lang::resolve(self.set.lang).words(); let inst = self.inst; let Some(p) = &mut self.panel else { return };
+        loop { let k = GetWindow(p.hwnd, GW_CHILD); if k.is_null() { break; } DestroyWindow(k); }
+        for (f, (size, weight)) in p.fonts.iter_mut().zip([(12, 400), (12, 600)]) {
+            if !f.is_null() { DeleteObject(*f); }
+            *f = CreateFontW(-(size * p.dpi + 48) / 96, 0, 0, 0, weight, 0, 0, 0, DEFAULT_CHARSET as u32, 0, 0, CLEARTYPE_QUALITY as u32, 0, wide("Segoe UI").as_ptr());
+        }
+        SetWindowTextW(p.hwnd, wide(&format!("Owl Cursor {}: {}", env!("CARGO_PKG_VERSION"), words.settings.trim_end_matches('…').to_lowercase())).as_ptr());
+        let put = |class: *const u16, text: &str, style: u32, at: (i32, i32, i32, i32), i: i32, bold: bool| {
+            let h = CreateWindowExW(0, class, wide(text).as_ptr(), WS_CHILD | WS_VISIBLE | style, p.px(at.0), p.px(at.1), p.px(at.2), p.px(at.3), p.hwnd, i as isize as HMENU, inst, null());
+            SendMessageW(h, WM_SETFONT, p.fonts[bold as usize] as usize, 1); h
+        };
+        let (label, button, combo) = (wide("STATIC"), wide("BUTTON"), wide("COMBOBOX"));
+        let (x, x2, w, w2) = (STRIP + 24, STRIP + 142, WIDE - STRIP - 48, WIDE - STRIP - 142 - 24);
+        let mut y = 22;
+        for (i, name, choices) in [(COLOUR, words.colour, &words.themes[..]), (LANGUAGE, words.language, &[words.automatic, "English", "Русский"][..])] {
+            put(label.as_ptr(), name, 0, (x, y + 4, 116, 20), -1, false);
+            let c = put(combo.as_ptr(), name, WS_TABSTOP | WS_VSCROLL | CBS_DROPDOWNLIST as u32, (x2, y, w2, 200), i, false);
+            for s in choices { SendMessageW(c, CB_ADDSTRING, 0, wide(s).as_ptr() as LPARAM); }
+            y += 34;
+        }
+        put(label.as_ptr(), words.size, 0, (x, y + 4, 90, 20), -1, false);
+        put(label.as_ptr(), "", 0, (x2 + w2 - 40, y + 4, 40, 20), SIZE_BAR + 100, false);
+        let bar = put(TRACKBAR_CLASSW, words.size, WS_TABSTOP | TBS_NOTICKS | TBS_HORZ, (x2 - 6, y, w2 - 40, 28), SIZE_BAR, false);
+        SendMessageW(bar, TBM_SETRANGE, 0, (8 | 40 << 16) as LPARAM); // 40% to 200%, in steps of 5%
+        SendMessageW(bar, TBM_SETPAGESIZE, 0, 4); SendMessageW(bar, WM_CHANGEUISTATE, 1 | 1 << 16, 0); // no dotted frame
+        y += 42;
+        let check = WS_TABSTOP | BS_AUTOCHECKBOX as u32;
+        put(button.as_ptr(), words.fast, check, (x, y, w, 20), FAST, false);
+        put(label.as_ptr(), words.fast_note, 0, (x + 17, y + 21, w - 17, 34), NOTE, false); y += 62;
+        for (i, name) in [(YARN, words.yarn), (HIDE, words.hide_arrow), (AUTO, words.autostart)] { put(button.as_ptr(), name, check, (x, y, w, 20), i, false); y += 26; }
+        y += 14;
+        put(label.as_ptr(), words.keys, 0, (x, y, w, 20), -1, true); y += 26;
+        for (i, name) in words.key_names.iter().enumerate() {
+            put(label.as_ptr(), name, 0, (x, y + 3, 116, 20), -1, false);
+            let k = put(HOTKEY_CLASSW, name, WS_TABSTOP | WS_BORDER, (x2, y, w2, 23), KEY + i as i32, false);
+            // A letter alone, or with Shift, would be taken away from ordinary typing: add Ctrl and Alt to those.
+            SendMessageW(k, HKM_SETRULES, (HKCOMB_NONE | HKCOMB_S) as usize, (HOTKEYF_CONTROL | HOTKEYF_ALT) as LPARAM); y += 30;
+        }
+        put(label.as_ptr(), words.keys_note, 0, (x, y + 2, w - 92, 48), NOTE, false);
+        put(button.as_ptr(), words.close, WS_TABSTOP | BS_PUSHBUTTON as u32, (x + w - 82, TALL - 44, 82, 26), IDCANCEL, false);
+        p.focus = p.kid(COLOUR);
+        self.show_panel(); self.tell_keys(false);
+        if let Some(p) = &self.panel { InvalidateRect(p.hwnd, null(), 1); }
+    }
+
+    /// Make the controls say what the settings are.
+    pub unsafe fn show_panel(&self) {
+        let Some(p) = &self.panel else { return };
+        SendMessageW(p.kid(COLOUR), CB_SETCURSEL, self.set.theme, 0); SendMessageW(p.kid(LANGUAGE), CB_SETCURSEL, self.set.lang, 0);
+        SendMessageW(p.kid(SIZE_BAR), TBM_SETPOS, 1, (self.set.scale * 20.0).round() as LPARAM); self.show_scale();
+        for (i, on) in [(FAST, self.set.fast), (YARN, self.set.yarn), (HIDE, self.set.hide_arrow), (AUTO, autostart())] { SendMessageW(p.kid(i), BM_SETCHECK, on as usize, 0); }
+        for (i, k) in self.set.keys.iter().enumerate() { SendMessageW(p.kid(KEY + i as i32), HKM_SETHOTKEY, *k as usize, 0); }
+    }
+    unsafe fn show_scale(&self) { if let Some(p) = &self.panel { SetWindowTextW(p.kid(SIZE_BAR + 100), wide(&format!("{:.0}%", self.set.scale * 100.0)).as_ptr()); } }
+
+    unsafe fn panel_changed(&mut self, i: i32, what: u32) {
+        let Some(p) = &self.panel else { return }; let (kid, hwnd) = (p.kid(i), p.hwnd);
+        let picked = || SendMessageW(kid, CB_GETCURSEL, 0, 0).max(0) as usize;
+        match (i, what) {
+            (IDCANCEL, _) => { PostMessageW(hwnd, WM_CLOSE, 0, 0); }
+            (COLOUR, CBN_SELCHANGE) => self.chosen(id::THEME + picked()),
+            (LANGUAGE, CBN_SELCHANGE) => { self.chosen(id::LANG + picked()); PostMessageW(hwnd, REBUILD, 0, 0); }
+            (FAST, BN_CLICKED) => self.chosen(id::FAST), (YARN, BN_CLICKED) => self.chosen(id::YARN),
+            (HIDE, BN_CLICKED) => self.chosen(id::HIDE_ARROW), (AUTO, BN_CLICKED) => self.chosen(id::AUTOSTART),
+            (k, EN_CHANGE) if (KEY..KEY + self.set.keys.len() as i32).contains(&k) => {
+                let v = SendMessageW(kid, HKM_GETHOTKEY, 0, 0) as u16;
+                // Letting go of the keys counts as a change too; and Ctrl or Alt alone is only the beginning of one.
+                if (v != 0 && v & 0xFF == 0) || v == self.set.keys[(k - KEY) as usize] { return; }
+                self.set.keys[(k - KEY) as usize] = v; self.set_keys(); self.tell_keys(false); self.save();
+            }
+            _ => {}
+        }
+    }
+
+    // --- shortcuts ---
+    /// Ask Windows to tell us about these combinations and nothing else. The app never watches the keyboard.
+    pub unsafe fn set_keys(&mut self) {
+        for (i, k) in self.set.keys.iter().enumerate() {
+            UnregisterHotKey(self.host, i as i32 + 1);
+            let (vk, f) = ((k & 0xFF) as u32, (k >> 8) as u32);
+            let mods = [(HOTKEYF_SHIFT, MOD_SHIFT), (HOTKEYF_CONTROL, MOD_CONTROL), (HOTKEYF_ALT, MOD_ALT)].iter().filter(|m| f & m.0 != 0).fold(MOD_NOREPEAT, |a, m| a | m.1);
+            self.keys_taken[i] = vk != 0 && RegisterHotKey(self.host, i as i32 + 1, mods, vk) == 0;
+        }
+    }
+    unsafe fn tell_keys(&self, refused: bool) {
+        let Some(p) = &self.panel else { return }; let w = lang::resolve(self.set.lang).words();
+        // The note under the shortcuts is the last one with this number.
+        let (mut last, mut h) = (null_mut(), GetWindow(p.hwnd, GW_CHILD));
+        while !h.is_null() { if GetDlgCtrlID(h) == NOTE { last = h; } h = GetWindow(h, GW_HWNDNEXT); }
+        SetWindowTextW(last, wide(if refused || self.keys_taken.contains(&true) { w.keys_taken } else { w.keys_note }).as_ptr());
+    }
+    pub unsafe fn key_pressed(&mut self, i: usize) {
+        // While the keys go into one of the boxes they are not meant yet; and if they do something already, say so.
+        if let Some(p) = &self.panel { let f = GetFocus(); if !f.is_null() && (0..self.set.keys.len()).any(|n| p.kid(KEY + n as i32) == f) { self.tell_keys(f != p.kid(KEY + i as i32 - 1)); return; } }
+        match i {
+            1 => self.chosen(id::PAUSE),
+            2 if !self.paused => { let n = self.last.elapsed().subsec_nanos() as usize / 100 + self.last_input as usize; self.owl.play(owl::TRICKS[n % owl::TRICKS.len()].1); }
+            _ => {}
+        }
+    }
+}
+fn lerp(a: f32, b: f32, t: f32) -> f32 { a + (b - a) * t }

@@ -4,6 +4,7 @@ mod lang;
 mod layer;
 mod scout;
 mod settings;
+mod window;
 
 use layer::Layer;
 use owl::{draw::*, rig::SIZE as BODY_SIZE, CursorKind, Input, Owl, TRICKS};
@@ -21,12 +22,12 @@ use windows_sys::Win32::UI::{HiDpi::*, Input::KeyboardAndMouse::*, Input::*, She
 pub fn wide(s: &str) -> Vec<u16> { s.encode_utf16().chain(Some(0)).collect() }
 
 const WM_TRAY: u32 = WM_APP + 1;
-const WM_HELLO: u32 = WM_APP + 2; // a second copy was started
+const WM_HELLO: u32 = WM_APP + 2; // a second copy was started: open the settings
 const HOST_CLASS: &str = "OwlCursorHost";
 const ROOMY: f32 = 1.0e6;
 
 mod id {
-    pub const PAUSE: usize = 1; pub const YARN: usize = 2; pub const HIDE_ARROW: usize = 3; pub const AUTOSTART: usize = 4; pub const QUIT: usize = 5;
+    pub const PAUSE: usize = 1; pub const YARN: usize = 2; pub const HIDE_ARROW: usize = 3; pub const AUTOSTART: usize = 4; pub const QUIT: usize = 5; pub const FAST: usize = 6; pub const SETTINGS: usize = 7;
     pub const THEME: usize = 100; pub const SIZE: usize = 200; pub const TRICK: usize = 300; pub const LANG: usize = 400;
 }
 
@@ -44,6 +45,7 @@ struct App {
     dpi: f32, menu: bool,
     last: Instant, next_look: Instant,
     last_input: u32, maybe_key: bool, last_key: Instant,
+    panel: Option<window::Panel>, keys_taken: [bool; 2],
     away: bool, taskbar_created: u32, in_tick: bool, last_pointer: (f32, f32),
 }
 
@@ -59,7 +61,7 @@ pub fn main() {
         CreateMutexW(null(), 1, mutex.as_ptr());
         if GetLastError() == ERROR_ALREADY_EXISTS {
             let other = FindWindowW(host_class.as_ptr(), null());
-            if !other.is_null() { PostMessageW(other, WM_HELLO, 0, 0); }
+            if !other.is_null() { AllowSetForegroundWindow(ASFW_ANY); PostMessageW(other, WM_HELLO, 0, 0); }
             return;
         }
         SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2); // also in the manifest
@@ -74,6 +76,7 @@ pub fn main() {
             let wc = WNDCLASSW { lpfnWndProc: Some(f), hInstance: inst, lpszClassName: name.as_ptr(), hCursor: LoadCursorW(null_mut(), IDC_ARROW), ..std::mem::zeroed() };
             RegisterClassW(&wc);
         }
+        window::register(inst);
         let title = wide("Owl Cursor");
         let host = CreateWindowExW(WS_EX_TOOLWINDOW, host_class.as_ptr(), title.as_ptr(), WS_POPUP, 0, 0, 0, 0, null_mut(), null_mut(), inst, null_mut());
         let Some(layer) = Layer::new(layer_class.as_ptr(), title.as_ptr(), inst) else { return };
@@ -87,7 +90,7 @@ pub fn main() {
             host, inst, set, paused: false, owl: Owl::new(std::process::id() ^ 0x5bd1e995), layer, yarn: None, asks, last_failed: None,
             heard: Default::default(), held: [false; 3], last_raw_click: now,
             cursors: [(cur(IDC_ARROW), CursorKind::Arrow), (cur(IDC_HAND), CursorKind::Hand), (cur(IDC_IBEAM), CursorKind::Text), (cur(IDC_WAIT), CursorKind::Busy), (cur(IDC_APPSTARTING), CursorKind::Busy)],
-            cursor_gone: None, dpi: 0.0, menu: false, last: now, next_look: now, last_input: 0, maybe_key: false, last_key: now, away: false,
+            cursor_gone: None, dpi: 0.0, menu: false, last: now, next_look: now, last_input: 0, maybe_key: false, last_key: now, panel: None, keys_taken: [false; 2], away: false,
             taskbar_created: RegisterWindowMessageW(wide("TaskbarCreated").as_ptr()), in_tick: false, last_pointer: (0., 0.),
         });
         APP = &mut *boxed;
@@ -103,23 +106,26 @@ pub fn main() {
             a.set.greeted = true; a.save();
         }
         a.apply_toys();
+        a.set_keys();
 
         // Frames are paced by the screen's refresh, but waiting for it happens on a thread of its own. This thread
         // always waits for input and for the next frame together, which is what Windows expects of a healthy program.
         let next_frame = CreateEventW(null(), 0, 0, null());
         let frame_id = next_frame as isize;
-        let pacer = std::thread::spawn(move || loop {
+        let pacer = std::thread::spawn(move || { let mut quick = 0; loop {
             while !ANIMATING.load(Relaxed) { std::thread::park(); }
             let t = Instant::now();
             DwmFlush();
-            if t.elapsed() < Duration::from_millis(3) { std::thread::sleep(Duration::from_millis(7)); }
+            // One short wait is only a late start. Several in a row mean that nothing is being waited for.
+            quick = if t.elapsed() < Duration::from_millis(1) { quick + 1 } else { 0 };
+            if quick > 2 { std::thread::sleep(Duration::from_millis(7)); }
             SetEvent(frame_id as HANDLE);
-        });
+        } });
 
         let mut msg: MSG = std::mem::zeroed();
         'run: loop {
             let a = &mut *APP;
-            let idle = if a.away || a.paused { 250 } else if a.owl.asleep() { 60 } else if a.owl.calm() && a.yarn_still() { 33 } else { 0 };
+            let idle = if a.away || a.paused { 250 } else if a.owl.asleep() { 60 } else if a.owl.calm() && a.yarn_still() && !a.set.fast { 33 } else { 0 };
             let moving = idle == 0;
             if moving != ANIMATING.swap(moving, Relaxed) && moving { pacer.thread().unpark(); }
             // If the screen stops refreshing (locked, asleep), the time limit keeps things going.
@@ -127,6 +133,7 @@ pub fn main() {
             let mut n = 0;
             while n < 500 && PeekMessageW(&mut msg, null_mut(), 0, 0, PM_REMOVE) != 0 {
                 if msg.message == WM_QUIT { break 'run; }
+                if app().and_then(|a| a.panel.as_ref()).is_some_and(|p| IsDialogMessageW(p.hwnd, &msg) != 0) { n += 1; continue; } // Tab, Esc
                 TranslateMessage(&msg); DispatchMessageW(&msg); n += 1;
             }
             // While moving, only the screen's beat (or its absence) draws; a fast mouse sends far more messages than that.
@@ -158,7 +165,8 @@ unsafe extern "system" fn host_proc(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LR
         WM_INPUT => { a.raw(l as HRAWINPUT); return DefWindowProcW(h, m, w, l); }
         WM_TIMER => tick(), // only while the tray menu is open and has taken over the message loop
         WM_TRAY => if matches!(l as u32, WM_RBUTTONUP | WM_LBUTTONUP | WM_CONTEXTMENU) { a.open_menu(); },
-        WM_HELLO => { a.paused = false; a.owl.play(owl::Trick::Hoot); }
+        WM_HELLO => { a.paused = false; a.owl.play(owl::Trick::Hoot); a.open_panel(); }
+        WM_HOTKEY => a.key_pressed(w),
         WM_ENDSESSION => if w != 0 { arrow::restore_if_hidden(); },
         WM_CLOSE => { EndMenu(); PostQuitMessage(0); } // an open menu would hold on to the program
         m if m == a.taskbar_created => a.tray(NIM_ADD, None), // Explorer restarted
@@ -187,7 +195,8 @@ impl App {
     unsafe fn frame(&mut self) {
         let now = Instant::now();
         let dt = now - self.last;
-        if dt < Duration::from_millis(5) { return; } // very fast screens: every other refresh is plenty
+        // On very fast screens every other refresh is plenty, unless asked for all of them.
+        if dt < Duration::from_micros(if self.set.fast { 1500 } else { 5000 }) { return; }
         self.last = now;
 
         // --- pointer ---
@@ -216,7 +225,7 @@ impl App {
         let want = dx as f32 / 96.0;
         self.dpi = if self.dpi == 0.0 { want } else { self.dpi + (want - self.dpi) * (1.0 - (-dt.as_secs_f32() * 10.0).exp()) };
         if (self.dpi - want).abs() < 0.005 { self.dpi = want; }
-        let k = SIZES[self.set.size].1 * self.dpi;
+        let k = self.set.scale * self.dpi;
         let open = |x, y| !MonitorFromPoint(POINT { x, y }, MONITOR_DEFAULTTONULL).is_null();
         let room_top = if open(pt.x, rc.top - 8) { ROOMY } else { (pt.y - rc.top) as f32 };
         let room_right = if open(rc.right + 8, pt.y) { ROOMY } else { (rc.right - pt.x) as f32 };
@@ -349,16 +358,18 @@ impl App {
         let l = lang::resolve(self.set.lang); let w = l.words();
         let (m, colours, sizes, tricks, langs) = (CreatePopupMenu(), CreatePopupMenu(), CreatePopupMenu(), CreatePopupMenu(), CreatePopupMenu());
         for (i, t) in w.themes.iter().enumerate() { add(colours, i == self.set.theme, id::THEME + i, t); }
-        for (i, t) in w.sizes.iter().enumerate() { add(sizes, i == self.set.size, id::SIZE + i, t); }
+        for (i, t) in w.sizes.iter().enumerate() { add(sizes, (SIZES[i].1 - self.set.scale).abs() < 0.01, id::SIZE + i, t); }
         for (i, t) in TRICKS.iter().enumerate() { add(tricks, false, id::TRICK + i, l.trick(t.1, t.0)); }
         for (i, t) in [w.automatic, "English", "Русский"].iter().enumerate() { add(langs, i == self.set.lang, id::LANG + i, t); }
         add(m, self.paused, id::PAUSE, w.pause);
         AppendMenuW(m, MF_SEPARATOR, 0, null());
         sub(m, colours, w.colour); sub(m, sizes, w.size); sub(m, tricks, w.trick);
         add(m, self.set.yarn, id::YARN, w.yarn);
+        add(m, self.set.fast, id::FAST, w.fast);
         add(m, self.set.hide_arrow, id::HIDE_ARROW, w.hide_arrow);
         add(m, settings::autostart(), id::AUTOSTART, w.autostart);
         sub(m, langs, w.language);
+        add(m, false, id::SETTINGS, w.settings);
         AppendMenuW(m, MF_SEPARATOR, 0, null());
         add(m, false, id::QUIT, w.quit);
         let mut p = POINT { x: 0, y: 0 }; GetCursorPos(&mut p);
@@ -377,14 +388,17 @@ impl App {
             id::YARN => { self.set.yarn = !self.set.yarn; self.apply_toys(); }
             id::HIDE_ARROW => self.set.hide_arrow = !self.set.hide_arrow,
             id::AUTOSTART => settings::set_autostart(!settings::autostart()),
+            id::FAST => self.set.fast = !self.set.fast,
+            id::SETTINGS => { self.open_panel(); return; }
             id::QUIT => PostQuitMessage(0),
             t if (id::THEME..id::THEME + THEMES.len()).contains(&t) => self.set.theme = t - id::THEME,
-            s if (id::SIZE..id::SIZE + SIZES.len()).contains(&s) => self.set.size = s - id::SIZE,
+            s if (id::SIZE..id::SIZE + SIZES.len()).contains(&s) => self.set.scale = SIZES[s - id::SIZE].1,
             l if (id::LANG..id::LANG + lang::CHOICES.len()).contains(&l) => self.set.lang = l - id::LANG,
             t if (id::TRICK..id::TRICK + TRICKS.len()).contains(&t) => self.owl.play(TRICKS[t - id::TRICK].1),
             _ => {}
         }
         self.save();
         self.tray(NIM_MODIFY, None);
+        self.show_panel();
     }
 }

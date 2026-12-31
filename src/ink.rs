@@ -33,7 +33,7 @@ impl Ink {
             let next = x + slope * dy; let d = dy * dir;
             let (l, r) = if x < next { (x, next) } else { (next, x) };
             let (l, r) = (l.clamp(0.0, lim), r.clamp(0.0, lim)); x = next;
-            let li = l as usize; let ri = (r.ceil() as usize).max(li + 1);
+            let li = l as usize; let ri = (r as usize + ((r as usize as f32) < r) as usize).max(li + 1);
             let sp = &mut self.span[y]; *sp = (sp.0.min(li), sp.1.max((ri + 1).min(self.w)));
             let cells = &mut self.sum[row + li..];
             if ri == li + 1 { // within one pixel
