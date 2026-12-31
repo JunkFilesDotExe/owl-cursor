@@ -1,6 +1,7 @@
 //! Decides what the owl is doing and turns that into a target pose for the skeleton.
 use crate::draw::{mouth_on_screen, Bit, Particle, TILT};
 use crate::math::*;
+use crate::party::{Act, Hat, RESTING};
 use crate::rig::*;
 use std::f32::consts::{PI, TAU};
 
@@ -23,6 +24,7 @@ pub struct Input {
     pub keys: u8,                      // key presses since the last frame: how many, never which
     pub caret: Option<(f32, f32)>,     // where text is being typed, if the app says so
     pub hour: f32,                     // local time, 0..24
+    pub second: f32,                   // the seconds of it, 0..60
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -69,19 +71,22 @@ pub struct Owl {
     pub gait: Gait, gait_t: f32,
     beat: f32,
     face: f32,                        // body heading we want
-    trick: Option<(Trick, f32)>,
-    still: f32,                       // seconds since anything happened
+    pub(crate) trick: Option<(Trick, f32)>,
+    pub(crate) still: f32,                       // seconds since anything happened
     next_fidget: f32, next_blink: f32, blink: f32,
     turns: f32, roll_dir: f32,
     held: f32, last: (f32, f32), drag: bool, press_at: (f32, f32),
-    pspeed: f32, stare: f32,
+    pspeed: f32, pub(crate) stare: f32,
     run: (f32, f32), run_t: f32, sweeps: Vec<Sweep>,
     dizzy: f32, spin: f32,
     pet: Option<(f32, f32)>, pet_t: f32, heart: f32,
-    tease: Option<(f32, f32, f32, f32)>, den: (f32, f32), last_pounce: f32, // where the pointer started from, for how long, how far at most
+    tease: Option<(f32, f32, f32, f32)>, pub(crate) den: (f32, f32), last_pounce: f32, // where the pointer started from, for how long, how far at most
     typing: f32, key_t: f32, foot: bool, key_run: f32,
     peek: f32, night: f32, last_mess: f32,
     pub bits: Vec<Particle>, zed: f32,
+    /// There is a letter to carry.
+    pub mail: bool,
+    pub hat: Hat, pub(crate) party: Option<(Act, f32)>, pub(crate) says: f32,
     t: f32, seed: u32, started: bool,
 }
 impl Default for Owl { fn default() -> Self { Self::new(7) } }
@@ -96,19 +101,19 @@ fn near_angle(from: f32, to: f32) -> f32 { from + (to - from + PI).rem_euclid(TA
 
 impl Owl {
     pub fn new(seed: u32) -> Self {
-        Owl { rig: Rig::default(), pose: REST, feet: Default::default(), grounded: false, hopping: false, hop: 0.0, x: 0., y: 0., vx: 0., vy: 0., gait: Gait::Stand, gait_t: 0., beat: 0., face: 0.0, trick: None,
+        Owl { mail: false, rig: Rig::default(), pose: REST, feet: Default::default(), grounded: false, hopping: false, hop: 0.0, x: 0., y: 0., vx: 0., vy: 0., gait: Gait::Stand, gait_t: 0., beat: 0., face: 0.0, trick: None,
             still: 0., next_fidget: 3.0, next_blink: 2.0, blink: 0., turns: 0., roll_dir: 1.0, held: 0., last: (0., 0.), drag: false,
             press_at: (0., 0.), pspeed: 0., stare: 0., run: (0., 0.), run_t: 0., sweeps: vec![],
             dizzy: 0., spin: 0., pet: None, pet_t: 0., heart: 0., tease: None, den: (0., 0.), last_pounce: -20.0, typing: 0., key_t: 9., foot: false, key_run: 0.,
-            peek: 0., night: 0.5, last_mess: -120.0, bits: vec![], zed: 0., t: 0., seed: seed | 1, started: false }
+            peek: 0., night: 0.5, last_mess: -120.0, bits: vec![], zed: 0., hat: Hat::None, party: None, says: 0., t: 0., seed: seed | 1, started: false }
     }
-    fn rnd(&mut self) -> f32 { self.seed ^= self.seed << 13; self.seed ^= self.seed >> 17; self.seed ^= self.seed << 5; (self.seed >> 8) as f32 / 16777216.0 }
+    pub(crate) fn rnd(&mut self) -> f32 { self.seed ^= self.seed << 13; self.seed ^= self.seed >> 17; self.seed ^= self.seed << 5; (self.seed >> 8) as f32 / 16777216.0 }
     pub fn asleep(&self) -> bool { self.still > self.asleep_at() }
     fn drowsy_at(&self) -> f32 { lerp(10.0, 26.0, self.night) }
-    fn asleep_at(&self) -> f32 { lerp(17.0, 38.0, self.night) }
+    pub(crate) fn asleep_at(&self) -> f32 { lerp(17.0, 38.0, self.night) }
     fn crouching(&self) -> bool { matches!(self.trick, Some((Trick::Pounce, t)) if t < LEAP) }
     /// True when nothing is moving quickly, so the host can draw fewer frames.
-    pub fn calm(&self) -> bool { self.gait == Gait::Stand && self.trick.is_none() && self.dizzy <= 0.0 && self.pet.is_none() && self.typing <= 0.0 && self.still > 1.5 && self.rig.v.iter().all(|v| v.abs() < 1.5) }
+    pub fn calm(&self) -> bool { !self.celebrating() && self.gait == Gait::Stand && self.trick.is_none() && self.dizzy <= 0.0 && self.pet.is_none() && self.typing <= 0.0 && self.still > 1.5 && self.rig.v.iter().all(|v| v.abs() < 1.5) }
     pub fn play(&mut self, t: Trick) {
         self.still = 0.0; self.next_fidget = 5.0;
         match t {
@@ -163,11 +168,12 @@ impl Owl {
         if self.typing > 0.0 { self.key_run += dt; if !self.asleep() || self.key_run > 5.0 { woken = true; } } else { self.key_run = 0.0; }
 
         if woken {
-            if self.asleep() {
+            if self.asleep() && !self.found() {
                 self.trick = Some((Trick::Ruffle, 0.0)); self.stare = 0.8; for b in &mut self.bits { b.life = b.life.min(b.age + 0.25); }
             }
             self.still = 0.0; self.next_fidget = 2.5 + self.t.fract() * 2.0;
         } else { self.still += dt; }
+        self.party_goes_on(dt, i, woken, u);
 
         // Sweeps: the pointer went one way for a while and then turned back.
         self.run_t += dt;
@@ -211,13 +217,13 @@ impl Owl {
         self.peek = if wall != 0.0 && !i.glued && !i.menu && self.pet.is_none() && self.still > 1.3 { self.peek + dt } else { 0.0 };
 
         // --- follow ---
-        let up = 98.0 * self.rig.x[SIZE];
+        let up = (98.0 + self.wears_or_holds()) * self.rig.x[SIZE];
         let tuck = smooth(1.0 - i.room_top / (up * u)); // 1 when there is no room above: step down beside the pointer
         let side = if i.room_right < 90.0 * u { -1.0 } else { 1.0 };
         let (mut tx, mut ty) = (i.x + tuck * side * 46.0 * u, i.y + ((up + 4.0) * u - i.room_top).max(0.0) * tuck.sqrt());
         if !i.glued {
             if let Some((ax, ay)) = self.pet { tx = ax; ty = ay + 62.0 * u; }
-            if self.crouching() { (tx, ty) = self.den; }
+            if self.crouching() || self.found() { (tx, ty) = self.den; }
             if self.peek > 0.0 { tx = i.x + wall * u * if self.peek < 0.75 { 62.0 } else { 15.0 }; }
         }
         if i.glued {
@@ -277,7 +283,7 @@ impl Owl {
         if i.wheel.abs() > 0.01 { self.tumble(if i.wheel > 0.0 { -1.0 } else { 1.0 }); self.trick = None; }
 
         // --- target pose ---
-        let mut p = REST;
+        let mut p = REST; p[MAIL] = self.mail as u8 as f32;
         let turn = near_angle(self.rig.x[YAW], self.face);
         p[YAW] = turn;
         let mut look = turn; // head heading
@@ -491,6 +497,8 @@ impl Owl {
             look = self.rig.x[HYAW] + 1.0; p[TUFT] = -0.3;
         }
 
+        self.party_pose(&mut p, &mut look, turn, vx, i);
+
         // --- tumble ---
         p[TUMBLE] = self.turns * TAU;
         let left = (p[TUMBLE] - self.rig.x[TUMBLE]).abs();
@@ -517,15 +525,20 @@ impl Owl {
         self.place_feet(dt, u, (tx, ty));
 
         for b in &mut self.bits {
+            if b.life >= RESTING { continue; }
             b.age += dt; b.x += b.vx * dt; b.y += b.vy * dt;
             match b.kind { Bit::Feather => { b.vy -= 95.0 * dt; b.vx *= 1.0 - 1.5 * dt; b.vy = b.vy.max(-26.0); b.rot += (b.age * 7.0).sin() * 3.0 * dt; } Bit::Zed => { b.rot = (b.age * 2.5).sin() * 0.25; }
+                Bit::Rocket => { b.vy -= 90.0 * dt; }
+                Bit::Spark(_) => { let drag = (-1.9 * dt).exp(); b.vx *= drag; b.vy = b.vy * drag - 46.0 * dt; }
+                // Paper falls slowly, swinging, and then it lies there.
+                Bit::Confetti(_) => if b.y > b.floor() || b.vy > 0.0 { b.vy = (b.vy - 190.0 * dt).max(-34.0); b.vx *= (-1.6 * dt).exp(); b.x += (b.age * 5.0 + b.rot).sin() * 10.0 * dt; b.rot += 5.0 * dt; } else { b.vx = 0.0; b.vy = 0.0; },
                 Bit::Heart => { b.x += (b.age * 4.0).sin() * 9.0 * dt; }
                 Bit::Pellet => { // falls, bounces once, rolls to a stop
                     b.vy -= 420.0 * dt; if b.y < 5.0 && b.vy < 0.0 { b.y = 5.0; b.vy = if b.vy < -40.0 { -b.vy * 0.35 } else { 0.0 }; b.vx *= 0.75; }
                     b.vx *= 1.0 - 1.2 * dt; b.rot -= b.vx * dt / 6.0;
                 } }
         }
-        self.bits.retain(|b| b.age < b.life);
+        self.burst(); self.bits.retain(|b| b.age < b.life);
     }
 
     /// Feet belong to the ground, not to the body. A planted foot keeps its place on the screen while the body
@@ -615,7 +628,7 @@ impl Owl {
         }
 
         // Back into the owl's own frame, which is what the skeleton is drawn in. Moves such as tapping add to it.
-        self.pose = self.rig.x;
+        self.pose = self.rig.x; self.pose[HAT] = self.hat as u8 as f32; self.pose[SAYS] = self.says;
         for (ix, c) in [LFX, RFX].into_iter().enumerate() {
             let f = self.feet[ix];
             let (gx, gz) = ((f.at.0 - root.0) / sz, (f.at.1 - root.1) / sz / flat);

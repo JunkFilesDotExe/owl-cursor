@@ -19,6 +19,7 @@ It also has moods:
 - **Leave the pointer at the side of the screen** and it hides, then peeks out.
 - **By day** it yawns and naps sooner. At night it is livelier.
 - Once in a while it loses a feather or coughs up a pellet, as owls do.
+- **In the holidays**, from December 15 to January 14, it wears a hat. It counts down the last ten seconds of the year and lets off fireworks. If nobody was there to see it, you find it asleep in the confetti. **Holidays** in the settings turns this off.
 
 ## Use it
 
@@ -39,7 +40,13 @@ Right-click the owl's icon near the clock for:
 
 Can't find the icon? Start `owl-cursor.exe` again and the settings open.
 
-Every click goes through the owl to whatever is under it. The owl steps aside for full-screen games. It never uses the network. It cannot tell what you type: it only sees the time of the latest input, never which key, and stores none of it. If you set a shortcut, Windows tells it when that one combination is pressed, and nothing else. It keeps one file, `%APPDATA%\OwlCursor\settings.txt`.
+Every click goes through the owl to whatever is under it. The owl steps aside for full-screen games. It cannot tell what you type: it only sees the time of the latest input, never which key, and stores none of it. If you set a shortcut, Windows tells it when that one combination is pressed, and nothing else. It keeps one file, `%APPDATA%\OwlCursor\settings.txt`.
+
+## Updates
+
+About once a day the owl asks GitHub for the number of the newest version. When there is one, it plants a small sign by its icon near the clock. Click the sign to update. If you leave it, the owl takes the sign away and carries a letter for a minute, once a day. The update waits at the top of the icon's menu all the time.
+
+Nothing is installed without your click, and only programs signed with the owner's key are accepted. The request holds nothing about you or your PC. GitHub sees the address it comes from, as with any download. **Check now** in the settings asks at once. You can switch the whole thing off there; then the owl never uses the network.
 
 If the arrow ever stays hidden, start the owl again and quit it from its menu, or sign out and in.
 

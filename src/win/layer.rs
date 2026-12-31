@@ -24,9 +24,12 @@ pub fn copy_bgra(pix: &Pixmap, bits: *mut u8) {
 }
 
 impl Layer {
-    pub fn new(class: *const u16, title: *const u16, inst: HINSTANCE) -> Option<Layer> {
+    pub fn new(class: *const u16, title: *const u16, inst: HINSTANCE) -> Option<Layer> { Layer::with(WS_EX_TRANSPARENT, class, title, inst) }
+    /// One that takes the clicks on whatever is painted.
+    pub fn clickable(class: *const u16, title: *const u16, inst: HINSTANCE) -> Option<Layer> { Layer::with(0, class, title, inst) }
+    fn with(ex: u32, class: *const u16, title: *const u16, inst: HINSTANCE) -> Option<Layer> {
         unsafe {
-            let ex = WS_EX_LAYERED | WS_EX_TRANSPARENT | WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE;
+            let ex = ex | WS_EX_LAYERED | WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE;
             let hwnd = CreateWindowExW(ex, class, title, WS_POPUP, 0, 0, 1, 1, null_mut(), null_mut(), inst, null_mut());
             if hwnd.is_null() { return None; }
             Some(Layer { hwnd, dc: CreateCompatibleDC(null_mut()), bmp: null_mut(), bits: null_mut(), pix: Pixmap::new(1, 1)?, shown: false })
@@ -54,6 +57,7 @@ impl Layer {
         }
         true
     }
+    pub fn move_to(&self, x: i32, y: i32) { unsafe { SetWindowPos(self.hwnd, null_mut(), x, y, 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_NOREDRAW | SWP_NOCOPYBITS | SWP_NOOWNERZORDER | SWP_NOSENDCHANGING); } }
     pub fn hide(&mut self) { if self.shown { unsafe { ShowWindow(self.hwnd, SW_HIDE); } self.shown = false; } }
     /// Menus and tooltips open above older windows, so ask for the top again now and then.
     pub fn raise(&self, after: HWND) {

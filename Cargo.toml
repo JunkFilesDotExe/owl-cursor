@@ -1,6 +1,6 @@
 [package]
 name = "owl-cursor"
-version = "1.5.0"
+version = "1.6.0"
 edition = "2021"
 description = "A little owl that lives on your mouse pointer"
 license-file = "LICENSE"
@@ -13,19 +13,29 @@ path = "src/lib.rs"
 name = "owl-cursor"
 path = "src/main.rs"
 
+[features]
+# For trying out the sign and the letter: pretends that there is an update.
+pretend-update = []
+# For tests/updater.rs: takes the key and the address of the releases from the environment. Never in a release.
+test-updates = []
+# Never in a release either: a clock that can be set, to see the holidays at any time.
+pretend-holidays = []
+
 [dependencies]
+minisign-verify = "0.3"
 tiny-skia = { version = "0.12", default-features = false, features = ["std", "simd"] }
 
 [target.'cfg(windows)'.dependencies]
 windows = { version = "0.62", features = ["Win32_Foundation", "Win32_Graphics_Gdi", "Win32_Graphics_Direct3D", "Win32_Graphics_Direct3D11", "Win32_Graphics_Dxgi", "Win32_Graphics_Dxgi_Common", "Win32_Graphics_DirectComposition"] }
 windows-sys = { version = "0.61", features = [
   "Win32_Foundation", "Win32_Security", "Win32_Graphics_Gdi", "Win32_Graphics_Dwm", "Win32_System_LibraryLoader",
-  "Win32_System_Threading", "Win32_System_SystemInformation", "Win32_System_Registry", "Win32_Globalization", "Win32_System_Diagnostics_Debug", "Win32_System_Kernel",
+  "Win32_System_Threading", "Win32_System_SystemInformation", "Win32_Networking_WinHttp", "Win32_System_Registry", "Win32_Globalization", "Win32_System_Diagnostics_Debug", "Win32_System_Kernel",
   "Win32_UI_WindowsAndMessaging", "Win32_UI_Shell", "Win32_UI_HiDpi", "Win32_UI_Input", "Win32_UI_Input_KeyboardAndMouse", "Win32_UI_Controls",
   "Win32_System_ProcessStatus", "Win32_System_WindowsProgramming",
 ] }
 
 [dev-dependencies]
+minisign = "0.11"
 tiny-skia = { version = "0.12", features = ["png-format"] }
 
 [target.'cfg(windows)'.dev-dependencies]

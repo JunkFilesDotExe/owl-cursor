@@ -3,7 +3,7 @@
 //! The owl's window lives on the main thread. If that thread ever stops answering for about five seconds,
 //! Windows replaces the window with a stand-in that cannot be see-through: a black box. So the main thread
 //! asks nobody anything. This thread does the asking and leaves the answers where the main thread can read them.
-use super::{arrow, layer, lang, settings, wide};
+use super::{arrow, layer, lang, settings, sign, wide};
 use owl::{draw::*, rig::*};
 use std::ptr::null;
 use std::sync::atomic::{AtomicBool, AtomicI64, AtomicU32, Ordering::Relaxed};
@@ -17,14 +17,19 @@ use windows_sys::Win32::UI::{Shell::*, WindowsAndMessaging::*};
 
 pub static OVER_MENU: AtomicBool = AtomicBool::new(false);
 pub static FULL_SCREEN: AtomicBool = AtomicBool::new(false);
+/// Any full-screen window, a video or a borderless game too. The owl stays, but this is no time to celebrate.
+pub static WATCHING: AtomicBool = AtomicBool::new(false);
 pub static MINUTES: AtomicU32 = AtomicU32::new(0); // local time since midnight
 pub static TYPING: AtomicBool = AtomicBool::new(false); // set by the main thread: worth looking for the text cursor
 static CARET: AtomicI64 = AtomicI64::new(i64::MIN);
 pub static HIDE_ARROW: AtomicBool = AtomicBool::new(false); // set by the main thread
 
+static WHERE: std::sync::Mutex<Option<sign::Whereabouts>> = std::sync::Mutex::new(None);
+/// The answer to `Ask::Where`, once.
+pub fn whereabouts() -> Option<sign::Whereabouts> { WHERE.lock().unwrap_or_else(|e| e.into_inner()).take() }
 pub fn caret() -> Option<(f32, f32)> { let c = CARET.load(Relaxed); (c != i64::MIN).then_some(((c >> 32) as i32 as f32, c as i32 as f32)) }
 
-pub enum Ask { Tray { what: u32, theme: usize, paused: bool, lang: usize, say: Option<&'static str> }, Save(String), Quit(Sender<()>) }
+pub enum Ask { Tray { what: u32, theme: usize, paused: bool, lang: usize, say: Option<&'static str> }, Where, Save(String), Quit(Sender<()>) }
 
 pub fn run(host: isize, asks: Receiver<Ask>) {
     let host = host as HWND;
@@ -33,6 +38,7 @@ pub fn run(host: isize, asks: Receiver<Ask>) {
     loop {
         match asks.recv_timeout(Duration::from_millis(80)) {
             Ok(Ask::Tray { what, theme, paused, lang, say }) => unsafe { tray(host, what, theme, paused, lang, say) },
+            Ok(Ask::Where) => { let w = unsafe { sign::look(host) }; *WHERE.lock().unwrap_or_else(|e| e.into_inner()) = Some(w); }
             Ok(Ask::Save(text)) => settings::write(&text),
             Ok(Ask::Quit(done)) => { hider.set(false); unsafe { tray(host, NIM_DELETE, 0, false, 0, None); } let _ = done.send(()); return; }
             Err(RecvTimeoutError::Timeout) => {}
@@ -47,12 +53,21 @@ pub fn run(host: isize, asks: Receiver<Ask>) {
                 next_slow = Instant::now() + Duration::from_secs(1);
                 let mut t = std::mem::zeroed(); GetLocalTime(&mut t); MINUTES.store(t.wHour as u32 * 60 + t.wMinute as u32, Relaxed);
                 let mut q = 0;
-                FULL_SCREEN.store(SHQueryUserNotificationState(&mut q) == 0 && (q == QUNS_RUNNING_D3D_FULL_SCREEN || q == QUNS_PRESENTATION_MODE), Relaxed);
+                let known = SHQueryUserNotificationState(&mut q) == 0; let full = known && (q == QUNS_RUNNING_D3D_FULL_SCREEN || q == QUNS_PRESENTATION_MODE);
+                FULL_SCREEN.store(full, Relaxed); WATCHING.store(full || (known && q == QUNS_BUSY) || fills_the_screen(GetForegroundWindow()), Relaxed);
             }
         }
     }
 }
 
+/// Windows' own answer leaves some out, for example all of them in a new user's first hour. A maximised window does not
+/// count, even where the taskbar hides itself: it still has a title bar.
+unsafe fn fills_the_screen(h: HWND) -> bool {
+    let mut b = [0u16; 32]; let n = GetClassNameW(h, b.as_mut_ptr(), 32) as usize; let class = String::from_utf16_lossy(&b[..n]);
+    if h.is_null() || ["Progman", "WorkerW"].contains(&class.as_str()) || IsWindowVisible(h) == 0 || GetWindowLongW(h, GWL_STYLE) as u32 & WS_CAPTION == WS_CAPTION { return false; }
+    let mut r = std::mem::zeroed::<RECT>(); let mut m = MONITORINFO { cbSize: size_of::<MONITORINFO>() as u32, ..std::mem::zeroed() }; if GetWindowRect(h, &mut r) == 0 || GetMonitorInfoW(MonitorFromWindow(h, MONITOR_DEFAULTTONEAREST), &mut m) == 0 { return false; }
+    let s = m.rcMonitor; r.left <= s.left && r.top <= s.top && r.right >= s.right && r.bottom >= s.bottom
+}
 unsafe fn icon(theme: usize) -> HICON {
     let s = GetSystemMetrics(SM_CXSMICON).max(16) as u32 * 2; // drawn large, Windows scales it down cleanly
     let Some(mut px) = Pixmap::new(s, s) else { return std::ptr::null_mut() };
