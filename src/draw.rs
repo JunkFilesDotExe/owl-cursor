@@ -3,6 +3,7 @@
 use crate::math::*;
 use crate::rig::*;
 use crate::ink::Ink;
+use crate::shapes::{Hide, Shapes, BEAK as BEAK_RULE, FOOT, LAND};
 use tiny_skia::Pixmap;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -108,7 +109,6 @@ fn ellipse(a: f32, b: f32) -> Vec<P2> {
 
 #[derive(Clone)]
 enum Solid { Egg(Ellipsoid), Skin(Vec<(V3, f32)>) }
-impl Solid { fn outline(&self, g: f32) -> Vec<P2> { match self { Solid::Egg(e) => e.outline(g), Solid::Skin(b) => skin(b, g) } } }
 enum Mark { Fill(Vec<P2>, u32), Line(Vec<P2>, f32, u32) }
 struct Part { z: f32, solids: Vec<(Solid, u32)>, marks: Vec<Mark>, rim: Option<u32>, over: Option<Over> }
 /// Where a part may be painted over the body.
@@ -124,16 +124,34 @@ enum Over {
     Beak,
 }
 
-impl Part {
-    /// The box round this part, in pixels: left, right, top, bottom.
-    fn extent(&self, cv: &Canvas) -> (usize, usize, usize, usize) {
-        let (mut l, mut r, mut t, mut b) = (f32::MAX, f32::MIN, f32::MAX, f32::MIN);
-        for (s, _) in &self.solids { if let Solid::Skin(balls) = s { for (c, q) in balls {
-            let q = (q + RIM) * cv.k + 2.0; let (x, y) = (cv.ox + c.x * cv.k, cv.oy - c.y * cv.k);
-            l = l.min(x - q); r = r.max(x + q); t = t.min(y - q); b = b.max(y + q);
-        } } }
-        (l.max(0.0) as usize, (r.max(0.0) as usize + 1).min(cv.px.width() as usize), t.max(0.0) as usize, (b.max(0.0) as usize + 1).min(cv.px.height() as usize))
+/// The box round some limbs, in pixels: left, right, top, bottom.
+fn extent(solids: &[(Solid, u32)], (ox, oy, k): (f32, f32, f32), (w, h): (usize, usize)) -> (usize, usize, usize, usize) {
+    let (mut l, mut r, mut t, mut b) = (f32::MAX, f32::MIN, f32::MAX, f32::MIN);
+    for (s, _) in solids { if let Solid::Skin(balls) = s { for (c, q) in balls {
+        let q = (q + RIM) * k + 2.0; let (x, y) = (ox + c.x * k, oy - c.y * k);
+        l = l.min(x - q); r = r.max(x + q); t = t.min(y - q); b = b.max(y + q);
+    } } }
+    (l.max(0.0) as usize, (r.max(0.0) as usize + 1).min(w), t.max(0.0) as usize, (b.max(0.0) as usize + 1).min(h))
+}
+impl Over {
+    /// The same rule as numbers for the graphics card. `on` is what the part may cover.
+    fn hide(&self, (ox, oy, k): (f32, f32, f32), part: &Part, on: &Ellipsoid) -> Hide {
+        let r = on.r + v3(RIM + 0.35, RIM + 0.35, RIM + 0.35); let t = on.m.t(); let a = (t * v3(0., 0., 1.)).div(r);
+        let (cx, cy) = (ox + on.c.x * k, oy - on.c.y * k); let q = |v: V3, w: f32| [v.x, v.y, v.z, w];
+        let mut h = Hide {
+            at: q((t * v3(-cx / k, cy / k, 0.)).div(r), 0.0), right: q((t * v3(1.0 / k, 0., 0.)).div(r), 0.0), down: q((t * v3(0., -1.0 / k, 0.)).div(r), 0.0),
+            along: q(a, a.dot(a)), toward: q((t * v3(0., 0., 1.)).had(on.r), on.c.z), rule: [LAND, 0.0, k, RIM * k], origin: [ox, oy, 0.0, 0.0], ..Default::default()
+        };
+        match *self {
+            Over::Land { a, a_from, b, b_from } => { h.a = q(a, a_from); h.b = q(b, b_from); }
+            Over::Foot { z } => { h.rule[0] = FOOT; h.rule[1] = z; }
+            Over::Beak => { h.rule[0] = BEAK_RULE; if let Solid::Skin(s) = &part.solids[0].0 { h.a = q(s[0].0, s[0].1); h.b = q(s[1].0, s[1].1); } }
+        }
+        h
     }
+}
+impl Part {
+    fn extent(&self, cv: &Pen) -> (usize, usize, usize, usize) { extent(&self.solids, (cv.ox, cv.oy, cv.k), (cv.w, cv.h)) }
     /// How near to us the closest limb of this part is, around a spot on the screen.
     fn depth(&self, p: P2) -> f32 {
         let mut best = (f32::MAX, f32::MIN);
@@ -149,19 +167,21 @@ impl Part {
 }
 /// Working memory, kept from one frame to the next: asking the system for it afresh costs more than the drawing.
 #[derive(Default)]
-struct Scratch { ink: Ink, relief: Relief, face: Relief, f: Vec<f32>, dist: Vec<f32>, free: Vec<u8>, seam: Vec<u8> }
+struct Scratch { ink: Ink, room: Room }
+#[derive(Default)]
+struct Room { relief: Relief, face: Relief, f: Vec<f32>, dist: Vec<f32>, free: Vec<u8>, seam: Vec<u8> }
 thread_local! { static SCRATCH: std::cell::RefCell<Scratch> = Default::default(); }
 
 /// For every pixel of the body: which point of its surface is visible there, and how far inside the edge it is.
 #[derive(Default)]
 struct Relief { x0: usize, y0: usize, w: usize, h: usize, at: Vec<(f32, V3)> }
 impl Relief {
-    fn of(&mut self, body: &Ellipsoid, cv: &Canvas, only: Option<(usize, usize, usize, usize)>) {
+    fn of(&mut self, body: &Ellipsoid, cv: &Pen, only: Option<(usize, usize, usize, usize)>) {
         let r = body.r + v3(RIM + 0.35, RIM + 0.35, RIM + 0.35); let t = body.m.t(); let a = (t * v3(0., 0., 1.)).div(r); let aa = a.dot(a);
         let reach = r.x.max(r.y).max(r.z) + 2.0;
         let (cx, cy) = (cv.ox + body.c.x * cv.k, cv.oy - body.c.y * cv.k);
         let span = |c: f32, lim: u32| ((c - reach * cv.k).max(0.0) as usize, ((c + reach * cv.k).max(0.0) as usize + 1).min(lim as usize));
-        let ((mut x0, mut x1), (mut y0, mut y1)) = (span(cx, cv.px.width()), span(cy, cv.px.height()));
+        let ((mut x0, mut x1), (mut y0, mut y1)) = (span(cx, cv.w as u32), span(cy, cv.h as u32));
         if let Some((l, r, t, b)) = only { (x0, x1, y0, y1) = (x0.max(l), x1.min(r), y0.max(t), y1.min(b)); }
         // One extra row and column, so that differences between neighbours can be taken everywhere.
         (self.x0, self.y0, self.w, self.h) = (x0, y0, x1.saturating_sub(x0) + 1, y1.saturating_sub(y0) + 1);
@@ -181,8 +201,8 @@ impl Relief {
     ///
     /// Also gives the seam: a line's width just inside that territory, to draw the edge where the cut falls.
     /// Both are filled in only around the part. False if none of the visible body is behind the part.
-    fn mask(&self, cv: &Canvas, over: Over, part: &Part, body: &Ellipsoid, f: &mut Vec<f32>, dist: &mut Vec<f32>, free: &mut Vec<u8>, seam: &mut Vec<u8>) -> bool {
-        let (cw, ch) = (cv.px.width() as usize, cv.px.height() as usize);
+    fn mask(&self, cv: &Pen, over: Over, part: &Part, body: &Ellipsoid, f: &mut Vec<f32>, dist: &mut Vec<f32>, free: &mut Vec<u8>, seam: &mut Vec<u8>) -> bool {
+        let (cw, ch) = (cv.w, cv.h);
         free.resize(cw * ch, 0); seam.resize(cw * ch, 0);
         let (l, r, t, b) = part.extent(cv);
         let (x0, x1) = (l.max(self.x0), r.min(self.x0 + self.w - 1)); let (y0, y1) = (t.max(self.y0), b.min(self.y0 + self.h - 1));
@@ -247,38 +267,71 @@ pub struct Particle { pub kind: Bit, pub x: f32, pub y: f32, pub vx: f32, pub vy
 
 pub struct Canvas<'a> { pub px: &'a mut Pixmap, pub ox: f32, pub oy: f32, pub k: f32, pub alpha: f32 }
 impl Canvas<'_> {
-    fn ink(&self) -> Ink { Ink::new(self.px.width() as usize, self.px.height() as usize) }
-    fn add(&self, ink: &mut Ink, pts: &[P2]) {
-        let mut buf = [(0.0f32, 0.0f32); 96]; let n = pts.len().min(96);
-        for (b, p) in buf.iter_mut().zip(pts) { *b = (self.ox + p.0 * self.k, self.oy - p.1 * self.k); }
-        ink.shape(&buf[..n]);
-    }
-    fn fill(&mut self, ink: &mut Ink, pts: &[P2], rgb: u32) { self.add(ink, pts); ink.paint(self.px, rgb, self.alpha, None); }
-    fn line(&mut self, ink: &mut Ink, pts: &[P2], w: f32, rgb: u32) {
-        // A thick line is a row of capsules.
-        for s in pts.windows(2) { let cap = skin(&[(v3(s[0].0, s[0].1, 0.), w * 0.5), (v3(s[1].0, s[1].1, 0.), w * 0.5)], 0.0); self.add(ink, &cap); }
-        ink.paint(self.px, rgb, self.alpha, None);
-    }
-    fn dot(&mut self, ink: &mut Ink, c: P2, r: f32, rgb: u32) {
-        let pts: Vec<P2> = disc(r).iter().map(|p| (p.0 + c.0, p.1 + c.1)).collect();
-        self.fill(ink, &pts, rgb);
+    fn pen<'b>(&'b mut self, ink: &'b mut Ink) -> Pen<'b> {
+        let (w, h) = (self.px.width() as usize, self.px.height() as usize); ink.fit(w, h);
+        Pen { w, h, ox: self.ox, oy: self.oy, k: self.k, alpha: self.alpha, to: To::Pixels(self.px, ink) }
     }
     /// The small spot that marks the exact click point when the system arrow is hidden.
-    pub fn marker(&mut self, x: f32, y: f32, px: f32) {
-        let (k, ink) = (px / self.k, &mut self.ink()); self.dot(ink, (x, y), 4.2 * k, 0xffffff); self.dot(ink, (x, y), 2.7 * k, 0xe8590c);
+    pub fn marker(&mut self, x: f32, y: f32, px: f32) { SCRATCH.with(|s| self.pen(&mut s.borrow_mut().ink).marker(x, y, px)); }
+    pub fn yarn(&mut self, r: f32, rot: f32) { SCRATCH.with(|s| self.pen(&mut s.borrow_mut().ink).yarn(r, rot)); }
+}
+
+/// What the drawing below draws with. The shapes either become pixels here and now, or go on a list for the
+/// graphics card.
+struct Pen<'a> { w: usize, h: usize, ox: f32, oy: f32, k: f32, alpha: f32, to: To<'a> }
+enum To<'a> { Pixels(&'a mut Pixmap, &'a mut Ink), List(&'a mut Shapes) }
+/// Where a shape may show: everywhere, or as the masks say (for pixels), which are also `hides[n]` on the list.
+enum May<'m> { Everywhere, Inside(&'m [u8], usize), Seam(&'m [u8], usize) }
+impl Pen<'_> {
+    fn at(&self, p: P2) -> P2 { (self.ox + p.0 * self.k, self.oy - p.1 * self.k) }
+    fn add(&mut self, pts: &[P2]) {
+        let mut buf = [(0.0f32, 0.0f32); 96]; let n = pts.len().min(96);
+        for (b, p) in buf.iter_mut().zip(pts) { *b = self.at(*p); }
+        match &mut self.to { To::Pixels(_, ink) => ink.shape(&buf[..n]), To::List(l) => l.outline(&buf[..n]) }
     }
-    pub fn yarn(&mut self, r: f32, rot: f32) {
-        let ink = &mut self.ink();
-        self.dot(ink, (0., 0.), r + 2.2, 0xffffff); self.dot(ink, (0., 0.), r, 0xf4b62c);
+    fn balls(&mut self, b: &[(V3, f32)], grow: f32) {
+        if let To::Pixels(..) = self.to { let pts = skin(b, grow); self.add(&pts); return; }
+        let mut buf = [((0.0, 0.0), 0.0); 3];
+        for (o, (c, r)) in buf.iter_mut().zip(b) { *o = (self.at((c.x, c.y)), (r + grow) * self.k); }
+        if let To::List(l) = &mut self.to { l.balls(&buf[..b.len().min(3)]); }
+    }
+    fn solid(&mut self, s: &Solid, grow: f32) { match s { Solid::Egg(e) => self.add(&e.outline(grow)), Solid::Skin(b) => self.balls(b, grow) } }
+    fn paint(&mut self, rgb: u32, alpha: f32, may: &May) {
+        let alpha = alpha * self.alpha;
+        match &mut self.to {
+            To::Pixels(px, ink) => ink.paint(px, rgb, alpha, match may { May::Everywhere => None, May::Inside(m, _) | May::Seam(m, _) => Some(m) }),
+            To::List(l) => l.paint(rgb, alpha, match may { May::Everywhere => None, May::Inside(_, n) => Some((*n, false)), May::Seam(_, n) => Some((*n, true)) }),
+        }
+    }
+    fn fill(&mut self, pts: &[P2], rgb: u32) { self.add(pts); self.paint(rgb, 1.0, &May::Everywhere); }
+    fn line(&mut self, pts: &[P2], w: f32, rgb: u32) {
+        // A thick line is a row of capsules.
+        for s in pts.windows(2) { self.balls(&[(v3(s[0].0, s[0].1, 0.), w * 0.5), (v3(s[1].0, s[1].1, 0.), w * 0.5)], 0.0); }
+        self.paint(rgb, 1.0, &May::Everywhere);
+    }
+    fn dot(&mut self, c: P2, r: f32, rgb: u32) {
+        let pts: Vec<P2> = disc(r).iter().map(|p| (p.0 + c.0, p.1 + c.1)).collect();
+        self.fill(&pts, rgb);
+    }
+    fn marker(&mut self, x: f32, y: f32, px: f32) { let k = px / self.k; self.dot((x, y), 4.2 * k, 0xffffff); self.dot((x, y), 2.7 * k, 0xe8590c); }
+    fn yarn(&mut self, r: f32, rot: f32) {
+        self.dot((0., 0.), r + 2.2, 0xffffff); self.dot((0., 0.), r, 0xf4b62c);
         let (s, c) = rot.sin_cos();
         for (o, b) in [(-0.55f32, 0.35f32), (-0.1, 0.45), (0.4, 0.4)] {
             let pts: Vec<P2> = (0..9).map(|i| {
                 let t = i as f32 / 4.0 - 1.0; let lim = (1.0 - o * o).sqrt() * 0.86;
                 let (x, y) = (t * lim * r, (o + b * (1.0 - t * t) * 0.5) * r); (x * c - y * s, x * s + y * c)
             }).collect();
-            self.line(ink, &pts, r * 0.11, 0xc98512);
+            self.line(&pts, r * 0.11, 0xc98512);
         }
     }
+}
+/// The same owl, as shapes for a picture of `w` by `h` pixels. `marker` is where the click point goes, and its size.
+pub fn list_owl(l: &mut Shapes, (w, h): (u32, u32), (ox, oy, k): (f32, f32, f32), x: &[f32; N], theme: Theme, bits: &[Particle], marker: Option<(f32, f32, f32)>) {
+    l.clear();
+    let mut pen = Pen { w: w as usize, h: h as usize, ox, oy, k, alpha: 1.0, to: To::List(l) };
+    SCRATCH.with(|s| draw(&mut s.borrow_mut().room, &mut pen, x, theme, bits));
+    if let Some((x, y, px)) = marker { pen.marker(x, y, px); }
 }
 
 /// Where a foot is drawn, in owl units from the click point, y up (while the owl is not somersaulting).
@@ -310,10 +363,10 @@ fn chevron(on: &Ellipsoid, spot: V3, x: f32, y: f32, k: f32, rgb: u32, marks: &m
 }
 
 pub fn draw_owl(cv: &mut Canvas, x: &[f32; N], theme: Theme, bits: &[Particle]) {
-    SCRATCH.with(|s| draw(&mut s.borrow_mut(), cv, x, theme, bits));
+    SCRATCH.with(|s| { let Scratch { ink, room } = &mut *s.borrow_mut(); draw(room, &mut cv.pen(ink), x, theme, bits) });
 }
-fn draw(scratch: &mut Scratch, cv: &mut Canvas, x: &[f32; N], theme: Theme, bits: &[Particle]) {
-    let Scratch { ink, relief, face, f, dist, free, seam } = scratch; ink.fit(cv.px.width() as usize, cv.px.height() as usize);
+fn draw(room: &mut Room, cv: &mut Pen, x: &[f32; N], theme: Theme, bits: &[Particle]) {
+    let Room { relief, face, f, dist, free, seam } = room; let listing = matches!(cv.to, To::List(_));
     let p = theme.paints();
     let mut parts: Vec<Part> = Vec::with_capacity(8);
 
@@ -524,27 +577,37 @@ fn draw(scratch: &mut Scratch, cv: &mut Canvas, x: &[f32; N], theme: Theme, bits
     for (grow, rgb, a, drop) in [(edge + 1.3, 0x000000, 0.16, 1.2), (edge, p.outline, 1.0, 0.0)] {
         // Parts that are painted twice only need outlining once.
         cv.oy += drop * cv.k;
-        for part in parts.iter().filter(|p| p.over.is_none()) { for (s, _) in &part.solids { cv.add(ink, &s.outline(grow)); } }
+        for part in parts.iter().filter(|p| p.over.is_none()) { for (s, _) in &part.solids { cv.solid(s, grow); } }
         cv.oy -= drop * cv.k;
-        ink.paint(cv.px, rgb, a * cv.alpha, None);
+        cv.paint(rgb, a, &May::Everywhere);
     }
-    relief.of(&body, cv, None);
+    if !listing { relief.of(&body, cv, None); }
     for part in &parts {
+        let (mut inside, mut edge) = (May::Everywhere, May::Everywhere);
         if let Some(o) = part.over {
-            let (at, what) = if let Over::Beak = o { face.of(&head, cv, Some(part.extent(cv))); (&*face, &head) } else { (&*relief, &body) };
-            if !at.mask(cv, o, part, what, f, dist, free, seam) { continue; }
+            let what = if let Over::Beak = o { &head } else { &body };
+            if let To::List(l) = &mut cv.to {
+                let hide = o.hide((cv.ox, cv.oy, cv.k), part, what); let (l0, r0, t0, b0) = extent(&part.solids, (cv.ox, cv.oy, cv.k), (cv.w, cv.h));
+                // Is any of the visible body behind the part at all? A coarse look is enough.
+                let step = (cv.k * 1.5).max(2.0) as usize; let seen = |x: usize, y: usize| { let (e, f) = hide.at_pixel(x as f32 + 0.5, y as f32 + 0.5); f > 0.0 && e < 0.0 };
+                if !(t0..b0).step_by(step).any(|y| (l0..r0).step_by(step).any(|x| seen(x, y))) { continue; }
+                l.hides.push(hide); let n = l.hides.len() - 1; (inside, edge) = (May::Inside(&[], n), May::Seam(&[], n));
+            } else {
+                let at = if let Over::Beak = o { face.of(&head, cv, Some(part.extent(cv))); &*face } else { &*relief };
+                if !at.mask(cv, o, part, what, f, dist, free, seam) { continue; }
+                (inside, edge) = (May::Inside(free, 0), May::Seam(seam, 0));
+            }
         }
-        let (free, seam) = if part.over.is_some() { (Some(free.as_slice()), Some(seam.as_slice())) } else { (None, None) };
         if let Some(c) = part.rim { // a drawn edge, so the part reads as lying on top of what is under it
-            for (s, _) in &part.solids { cv.add(ink, &s.outline(RIM)); }
-            ink.paint(cv.px, c, cv.alpha, free);
+            for (s, _) in &part.solids { cv.solid(s, RIM); }
+            cv.paint(c, 1.0, &inside);
         }
-        for (s, c) in &part.solids { cv.add(ink, &s.outline(0.0)); ink.paint(cv.px, *c, cv.alpha, free); }
-        if let (Some(seam), Some(c)) = (seam, part.rim) {
-            for (s, _) in &part.solids { cv.add(ink, &s.outline(RIM)); }
-            ink.paint(cv.px, c, cv.alpha, Some(seam));
+        for (s, c) in &part.solids { cv.solid(s, 0.0); cv.paint(*c, 1.0, &inside); }
+        if let (Some(_), Some(c)) = (part.over, part.rim) {
+            for (s, _) in &part.solids { cv.solid(s, RIM); }
+            cv.paint(c, 1.0, &edge);
         }
-        for m in &part.marks { match m { Mark::Fill(d, c) => cv.fill(ink, d, *c), Mark::Line(d, w, c) => cv.line(ink, d, *w, *c) } }
+        for m in &part.marks { match m { Mark::Fill(d, c) => cv.fill(d, *c), Mark::Line(d, w, c) => cv.line(d, *w, *c) } }
     }
 
     for b in bits {
@@ -557,19 +620,19 @@ fn draw(scratch: &mut Scratch, cv: &mut Canvas, x: &[f32; N], theme: Theme, bits
             Bit::Zed => {
                 let k = (0.7 + 0.6 * b.age / b.life) * g;
                 let z: Vec<P2> = [(-5., 5.), (5., 5.), (-5., -5.), (5., -5.)].iter().map(|q| tr(*q, k)).collect();
-                cv.line(ink, &z, 6.6 * k, p.outline);
-                cv.line(ink, &z, 2.9 * k, if theme == Theme::Snowy { 0xffffff } else { p.arm });
+                cv.line(&z, 6.6 * k, p.outline);
+                cv.line(&z, 2.9 * k, if theme == Theme::Snowy { 0xffffff } else { p.arm });
             }
             Bit::Heart => {
                 let h: Vec<P2> = (0..32).map(|i| { let a = i as f32 / 32.0 * std::f32::consts::TAU; let (s, c) = a.sin_cos();
                     tr((s * s * s * 6.4, (13.0 * c - 5.0 * (2.0 * a).cos() - 2.0 * (3.0 * a).cos() - (4.0 * a).cos()) * 0.4), g) }).collect();
                 let mut ring = h.clone(); ring.push(h[0]); ring.push(h[1]);
-                cv.line(ink, &ring, 4.4 * g, p.outline); cv.fill(ink, &h, 0xe8506e);
+                cv.line(&ring, 4.4 * g, p.outline); cv.fill(&h, 0xe8506e);
             }
             Bit::Pellet => {
                 let blob = |r: f32| -> Vec<P2> { ellipse(6.0 + r, 4.0 + r).iter().map(|q| tr(*q, g)).collect() };
-                cv.fill(ink, &blob(2.4), p.outline); cv.fill(ink, &blob(0.0), 0x6e6258);
-                cv.line(ink, &[tr((-3.0, 0.6), g), tr((0.4, 1.6), g)], 1.5 * g, 0xe9e2d6); cv.line(ink, &[tr((0.8, -1.4), g), tr((3.4, -0.4), g)], 1.5 * g, 0xe9e2d6);
+                cv.fill(&blob(2.4), p.outline); cv.fill(&blob(0.0), 0x6e6258);
+                cv.line(&[tr((-3.0, 0.6), g), tr((0.4, 1.6), g)], 1.5 * g, 0xe9e2d6); cv.line(&[tr((0.8, -1.4), g), tr((3.4, -0.4), g)], 1.5 * g, 0xe9e2d6);
             }
             Bit::Feather => {
                 let vane: Vec<P2> = (0..24).map(|i| {
@@ -577,11 +640,11 @@ fn draw(scratch: &mut Scratch, cv: &mut Canvas, x: &[f32; N], theme: Theme, bits
                     tr((t * 9.0, a.sin() * (3.4 - 1.4 * t) + 1.6 * t * t), g)
                 }).collect();
                 let quill = [tr((-12.5, 2.6), g), tr((5.0, 0.6), g)];
-                cv.line(ink, &quill, 5.0 * g, p.outline);
+                cv.line(&quill, 5.0 * g, p.outline);
                 let mut ring = vane.clone(); ring.push(vane[0]); ring.push(vane[1]);
-                cv.line(ink, &ring, 4.6 * g, p.outline);
-                cv.fill(ink, &vane, p.wing2);
-                cv.line(ink, &quill, 1.1 * g, p.marks);
+                cv.line(&ring, 4.6 * g, p.outline);
+                cv.fill(&vane, p.wing2);
+                cv.line(&quill, 1.1 * g, p.marks);
             }
         }
     }

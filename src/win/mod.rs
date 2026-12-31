@@ -1,5 +1,6 @@
 //! The Windows side: reads the pointer, moves a see-through window around, and owns the tray icon.
 mod arrow;
+mod card;
 mod lang;
 mod layer;
 mod scout;
@@ -27,7 +28,7 @@ const HOST_CLASS: &str = "OwlCursorHost";
 const ROOMY: f32 = 1.0e6;
 
 mod id {
-    pub const PAUSE: usize = 1; pub const YARN: usize = 2; pub const HIDE_ARROW: usize = 3; pub const AUTOSTART: usize = 4; pub const QUIT: usize = 5; pub const FAST: usize = 6; pub const SETTINGS: usize = 7;
+    pub const PAUSE: usize = 1; pub const YARN: usize = 2; pub const HIDE_ARROW: usize = 3; pub const AUTOSTART: usize = 4; pub const QUIT: usize = 5; pub const FAST: usize = 6; pub const SETTINGS: usize = 7; pub const CARD: usize = 8;
     pub const THEME: usize = 100; pub const SIZE: usize = 200; pub const TRICK: usize = 300; pub const LANG: usize = 400;
 }
 
@@ -45,6 +46,7 @@ struct App {
     dpi: f32, menu: bool,
     last: Instant, next_look: Instant,
     last_input: u32, maybe_key: bool, last_key: Instant,
+    card: card::Card, meter: card::Meter, hidden_since: Option<Instant>,
     panel: Option<window::Panel>, keys_taken: [bool; 2],
     away: bool, taskbar_created: u32, in_tick: bool, last_pointer: (f32, f32),
 }
@@ -71,8 +73,8 @@ pub fn main() {
         if set.hide_arrow { arrow::restore(); } // in case the last run ended badly
 
         let inst = GetModuleHandleW(null());
-        let layer_class = wide("OwlCursorLayer");
-        for (name, f) in [(&host_class, host_proc as unsafe extern "system" fn(HWND, u32, WPARAM, LPARAM) -> LRESULT), (&layer_class, layer_proc)] {
+        let (layer_class, card_class) = (wide("OwlCursorLayer"), wide(card::CLASS));
+        for (name, f) in [(&card_class, layer_proc as unsafe extern "system" fn(HWND, u32, WPARAM, LPARAM) -> LRESULT), (&host_class, host_proc), (&layer_class, layer_proc)] {
             let wc = WNDCLASSW { lpfnWndProc: Some(f), hInstance: inst, lpszClassName: name.as_ptr(), hCursor: LoadCursorW(null_mut(), IDC_ARROW), ..std::mem::zeroed() };
             RegisterClassW(&wc);
         }
@@ -90,7 +92,7 @@ pub fn main() {
             host, inst, set, paused: false, owl: Owl::new(std::process::id() ^ 0x5bd1e995), layer, yarn: None, asks, last_failed: None,
             heard: Default::default(), held: [false; 3], last_raw_click: now,
             cursors: [(cur(IDC_ARROW), CursorKind::Arrow), (cur(IDC_HAND), CursorKind::Hand), (cur(IDC_IBEAM), CursorKind::Text), (cur(IDC_WAIT), CursorKind::Busy), (cur(IDC_APPSTARTING), CursorKind::Busy)],
-            cursor_gone: None, dpi: 0.0, menu: false, last: now, next_look: now, last_input: 0, maybe_key: false, last_key: now, panel: None, keys_taken: [false; 2], away: false,
+            cursor_gone: None, dpi: 0.0, menu: false, last: now, next_look: now, last_input: 0, maybe_key: false, last_key: now, card: card::Card::new(), meter: card::Meter::new(), hidden_since: None, panel: None, keys_taken: [false; 2], away: false,
             taskbar_created: RegisterWindowMessageW(wide("TaskbarCreated").as_ptr()), in_tick: false, last_pointer: (0., 0.),
         });
         APP = &mut *boxed;
@@ -208,10 +210,13 @@ impl App {
         let away = !seen || scout::FULL_SCREEN.load(Relaxed) || self.cursor_gone.is_some_and(|t| now - t > Duration::from_millis(900));
         if self.paused || away {
             self.away = away;
-            self.layer.hide(); if let Some(y) = &mut self.yarn { y.layer.hide(); }
+            self.layer.hide(); self.card.hide(); if let Some(y) = &mut self.yarn { y.layer.hide(); }
             scout::HIDE_ARROW.store(false, Relaxed); self.heard = Default::default();
+            // Out of sight for a while: give the graphics card back.
+            if now - *self.hidden_since.get_or_insert(now) > Duration::from_secs(10) && self.card.window().is_some() { self.card.stop(); }
             return;
         }
+        self.hidden_since = None; self.meter.frame();
         let (px, py) = (pt.x as f32, pt.y as f32);
         if self.away || self.dpi == 0.0 { self.away = false; self.owl.place(px, py); self.last_pointer = (px, py); }
 
@@ -237,9 +242,10 @@ impl App {
             self.next_look = now + Duration::from_millis(90);
             let was = self.menu;
             self.menu = scout::OVER_MENU.load(Relaxed);
-            if self.menu != was || GetWindow(self.layer.hwnd, GW_HWNDPREV) != null_mut() {
-                self.layer.raise(HWND_TOPMOST);
-                if let Some(y) = &self.yarn { y.layer.raise(self.layer.hwnd); }
+            if self.menu != was || GetWindow(self.card.window().unwrap_or(self.layer.hwnd), GW_HWNDPREV) != null_mut() {
+                let top = self.card.window().unwrap_or(self.layer.hwnd);
+                if top == self.layer.hwnd { self.layer.raise(HWND_TOPMOST); } else { Layer::raise_window(top, HWND_TOPMOST); }
+                if let Some(y) = &self.yarn { y.layer.raise(top); }
             }
         }
 
@@ -273,15 +279,19 @@ impl App {
         // --- paint. ---
         let (l, t) = ((REACH.0 * k).ceil(), (REACH.1 * k).ceil());
         let (w, h) = ((l * 2.0) as u32, (t + REACH.2 * k).ceil() as u32);
-        if !self.layer.begin(w, h) { return; }
         let (wx, wy) = ((self.owl.x - l).floor(), (self.owl.y - t).floor());
         let (ox, oy) = (self.owl.x - wx, self.owl.y - wy); // keeps sub-pixel motion smooth
-        let size = self.owl.rig.x[BODY_SIZE];
-        let mut cv = Canvas { px: &mut self.layer.pix, ox, oy, k: k * size, alpha: 1.0 };
-        draw_owl(&mut cv, self.owl.pose(), THEMES[self.set.theme].1, &self.owl.bits);
-        if hidden && matches!(kind, CursorKind::Arrow | CursorKind::Hand | CursorKind::Busy) {
-            let ks = cv.k; cv.marker((px - self.owl.x) / ks, -(py - self.owl.y) / ks, self.dpi);
+        let size = self.owl.rig.x[BODY_SIZE]; let ks = k * size;
+        let spot = (hidden && matches!(kind, CursorKind::Arrow | CursorKind::Hand | CursorKind::Busy)).then_some(((px - self.owl.x) / ks, -(py - self.owl.y) / ks, self.dpi));
+        if !self.set.card { if self.card.state != card::State::Off { self.card.stop(); } }
+        else if self.card.ready(mon as isize, self.inst, (w, h)) {
+            list_owl(&mut self.card.list, (w, h), (ox, oy, ks), self.owl.pose(), THEMES[self.set.theme].1, &self.owl.bits, spot);
+            if self.card.present(wx as i32, wy as i32, w, h) { self.layer.hide(); return; }
         }
+        if !self.layer.begin(w, h) { return; }
+        let mut cv = Canvas { px: &mut self.layer.pix, ox, oy, k: ks, alpha: 1.0 };
+        draw_owl(&mut cv, self.owl.pose(), THEMES[self.set.theme].1, &self.owl.bits);
+        if let Some((x, y, d)) = spot { cv.marker(x, y, d); }
         if self.layer.present(wx as i32, wy as i32) { self.last_failed = None; }
         else if self.last_failed.is_none_or(|t| now - t > Duration::from_secs(1)) {
             // Windows refused the picture. Start again with a fresh window rather than leave a broken one up.
@@ -389,6 +399,7 @@ impl App {
             id::HIDE_ARROW => self.set.hide_arrow = !self.set.hide_arrow,
             id::AUTOSTART => settings::set_autostart(!settings::autostart()),
             id::FAST => self.set.fast = !self.set.fast,
+            id::CARD => { self.set.card = !self.set.card; self.card.stop(); }
             id::SETTINGS => { self.open_panel(); return; }
             id::QUIT => PostQuitMessage(0),
             t if (id::THEME..id::THEME + THEMES.len()).contains(&t) => self.set.theme = t - id::THEME,

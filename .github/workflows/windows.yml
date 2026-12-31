@@ -15,6 +15,17 @@ jobs:
         env: { RUSTFLAGS: "-C target-feature=+crt-static" }
       - run: cargo test --release --locked -- --nocapture
         env: { RUSTFLAGS: "-C target-feature=+crt-static" }
+      - name: Compile the shaders afresh and show them if they changed
+        if: always()
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force target/shots | Out-Null
+          $env:OWL_SHADERS = "$pwd/target/shots"; $env:RUSTFLAGS = "-C target-feature=+crt-static"
+          cargo test --release --locked --test gpu -- --nocapture
+          foreach ($n in "vs", "ps") {
+            $a = [Convert]::ToBase64String([IO.File]::ReadAllBytes("$pwd/target/shots/owl.$n.bin")); $b = [Convert]::ToBase64String([IO.File]::ReadAllBytes("$pwd/src/owl.$n.bin"))
+            if ($a -ne $b) { "SHADER $n"; for ($i = 0; $i -lt $a.Length; $i += 4000) { "B64 $n " + $a.Substring($i, [Math]::Min(4000, $a.Length - $i)) } } else { "shader $n is current" }
+          }
       - uses: actions/upload-artifact@v4
         if: always()
         with:

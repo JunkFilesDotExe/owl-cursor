@@ -16,6 +16,7 @@ fn find(class: &str) -> HWND { unsafe { FindWindowW(wide(class).as_ptr(), null()
 fn class_of(h: HWND) -> String { let mut b = [0u16; 128]; let n = unsafe { GetClassNameW(h, b.as_mut_ptr(), 128) }; String::from_utf16_lossy(&b[..n as usize]) }
 /// The program to test; OWL_EXE can point at an older build to compare with.
 fn exe() -> PathBuf { std::env::var_os("OWL_EXE").map_or(env!("CARGO_BIN_EXE_owl-cursor").into(), Into::into) }
+fn is_wine() -> bool { use windows_sys::Win32::System::LibraryLoader::*; unsafe { GetProcAddress(GetModuleHandleW(wide("ntdll.dll").as_ptr()), c"wine_get_version".as_ptr().cast()).is_some() } }
 static DESK: std::sync::Mutex<()> = std::sync::Mutex::new(()); // there is only one mouse
 fn wait_for(what: &str, ms: u64, f: impl Fn() -> bool) { for _ in 0..ms / 50 { if f() { return; } nap(50); } panic!("timed out waiting for: {what}"); }
 
@@ -65,10 +66,12 @@ struct Running(Child);
 impl Drop for Running { fn drop(&mut self) { let _ = self.0.kill(); } }
 impl std::ops::Deref for Running { type Target = Child; fn deref(&self) -> &Child { &self.0 } }
 impl std::ops::DerefMut for Running { fn deref_mut(&mut self) -> &mut Child { &mut self.0 } }
-fn start(appdata: &Path, settings: &str) -> Running {
+fn shown(class: &str) -> bool { let h = find(class); !h.is_null() && unsafe { IsWindowVisible(h) } != 0 }
+fn start(appdata: &Path, settings: &str) -> Running { start_with(appdata, settings, "") }
+fn start_with(appdata: &Path, settings: &str, card: &str) -> Running {
     let d = appdata.join("OwlCursor"); std::fs::create_dir_all(&d).unwrap(); std::fs::write(d.join("settings.txt"), settings).unwrap();
-    let c = Running(Command::new(exe()).env("APPDATA", appdata).spawn().unwrap());
-    wait_for("the owl's window", 8000, || { let h = find("OwlCursorLayer"); !h.is_null() && unsafe { IsWindowVisible(h) } != 0 });
+    let c = Running(Command::new(exe()).env("APPDATA", appdata).env("OWL_TEST_CARD", card).spawn().unwrap());
+    wait_for("the owl's window", 8000, || shown("OwlCursorLayer") || shown("OwlCursorCard"));
     c
 }
 fn quit(c: &mut Child) { unsafe { PostMessageW(find("OwlCursorHost"), WM_CLOSE, 0, 0); } let mut c2 = false; for _ in 0..100 { if c.try_wait().unwrap().is_some() { c2 = true; break; } nap(50); } assert!(c2, "did not quit when asked"); }
@@ -84,7 +87,7 @@ fn mem_mb(c: &Child) -> f32 {
     let mut m: PROCESS_MEMORY_COUNTERS_EX = unsafe { std::mem::zeroed() }; let n = size_of::<PROCESS_MEMORY_COUNTERS_EX>() as u32;
     unsafe { K32GetProcessMemoryInfo(c.as_raw_handle() as HANDLE, (&raw mut m).cast(), n); } m.PrivateUsage as f32 / 1048576.0
 }
-fn layer_at() -> (i32, i32, i32, i32) { let mut r = RECT { left: 0, top: 0, right: 0, bottom: 0 }; unsafe { GetWindowRect(find("OwlCursorLayer"), &mut r); } (r.left, r.top, r.right, r.bottom) }
+fn layer_at() -> (i32, i32, i32, i32) { let mut r = RECT { left: 0, top: 0, right: 0, bottom: 0 }; unsafe { GetWindowRect(find(if shown("OwlCursorCard") { "OwlCursorCard" } else { "OwlCursorLayer" }), &mut r); } (r.left, r.top, r.right, r.bottom) }
 
 #[test]
 fn whole_program() {
@@ -175,8 +178,7 @@ fn whole_program() {
     quit(&mut owl);
 
     // Wine only pretends to change the system pointers, so the rest needs the real thing.
-    let wine = unsafe { windows_sys::Win32::System::LibraryLoader::GetProcAddress(windows_sys::Win32::System::LibraryLoader::GetModuleHandleW(wide("ntdll.dll").as_ptr()), c"wine_get_version".as_ptr().cast()) };
-    if wine.is_some() { println!("SKIPPED under Wine: hiding and restoring the arrow"); let _ = std::fs::remove_dir_all(&appdata); return; }
+    if is_wine() { println!("SKIPPED under Wine: hiding and restoring the arrow"); let _ = std::fs::remove_dir_all(&appdata); return; }
 
     // 4. Being the pointer: the arrow goes, and comes back however the program ends.
     let hide = "greeted=yes\nhide_arrow=yes\ncolour=Tawny\n";
@@ -216,8 +218,11 @@ fn what_it_costs() {
     unsafe { SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2); }
     let appdata = std::env::temp_dir().join(format!("owl-cost-{}", std::process::id()));
     let hz = { let mut m: DEVMODEW = unsafe { std::mem::zeroed() }; m.dmSize = size_of::<DEVMODEW>() as u16; unsafe { EnumDisplaySettingsW(null(), ENUM_CURRENT_SETTINGS, &mut m); } m.dmDisplayFrequency };
-    for fast in ["no", "yes"] {
-        go(500, 500); let mut owl = start(&appdata, &format!("greeted=yes\nhigh_performance={fast}\n"));
+    for (fast, card, size) in [("no", "", "Medium"), ("yes", "", "Medium"), ("yes", "software", "Medium"), ("yes", "", "Huge"), ("yes", "software", "Huge")] {
+        if card != "" && is_wine() { continue; }
+        go(500, 500); let t = std::time::Instant::now(); let mut owl = start_with(&appdata, &format!("greeted=yes\nhigh_performance={fast}\nsize={size}\ngraphics_card={}\n", if card == "" { "no" } else { "yes" }), card);
+        if card != "" { wait_for("the card to draw", 5000, || shown("OwlCursorCard")); }
+        let ready = t.elapsed().as_millis();
         nap(2500); let c = cycles(&owl); nap(3000); let idle = share(c, cycles(&owl));
         let c = cycles(&owl); let (mut seen, mut last) = (0, (0, 0));
         for n in 0..200 {
@@ -225,8 +230,30 @@ fn what_it_costs() {
             let r = layer_at(); if (r.0, r.1) != last { seen += 1; last = (r.0, r.1); }
         }
         let busy = share(c, cycles(&owl)); println!("the owl moved in {seen} of 200 looks"); assert!(seen > 120, "the owl does not keep up");
-        println!("COST, high performance {fast}, {hz} Hz screen: {idle:.1}% of one core standing, {busy:.1}% flying, {:.1} MB memory", mem_mb(&owl));
+        println!("COST, {size}, high performance {fast}, card {card:?}, {hz} Hz screen, ready in {ready} ms: {idle:.1}% of one core standing, {busy:.1}% flying, {:.1} MB memory", mem_mb(&owl));
         quit(&mut owl);
     }
     let _ = std::fs::remove_dir_all(&appdata);
+}
+
+/// Drawing on the card, with Windows' software renderer standing in for one: it shows, clicks still fall through, and
+/// when it fails the processor takes over at once.
+#[test]
+fn graphics_card_and_back() {
+    let _desk = DESK.lock().unwrap_or_else(|e| e.into_inner());
+    unsafe { SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2); }
+    let shots = PathBuf::from(std::env::var_os("OWL_SHOTS").unwrap_or("target/shots".into())); std::fs::create_dir_all(&shots).unwrap();
+    let appdata = std::env::temp_dir().join(format!("owl-card-{}", std::process::id()));
+    // No card worth the name: the processor draws, and nothing else changes.
+    go(400, 400); let mut owl = start(&appdata, "greeted=yes\ngraphics_card=yes\n"); nap(1500);
+    println!("without a stand-in: card window {}, processor window {}", shown("OwlCursorCard"), shown("OwlCursorLayer")); assert!(shown("OwlCursorCard") != shown("OwlCursorLayer")); quit(&mut owl);
+    if is_wine() { println!("SKIPPED under Wine: it has no DirectComposition"); let _ = std::fs::remove_dir_all(&appdata); return; }
+    let mut owl = start_with(&appdata, "greeted=yes\ngraphics_card=yes\nhigh_performance=yes\ncolour=Tawny\nsize=Large\n", "software,lose=400");
+    wait_for("the card to draw", 5000, || shown("OwlCursorCard") && !shown("OwlCursorLayer")); go(700, 420); nap(1200); shoot(&shots, "8-card");
+    let r = layer_at(); assert!(((r.0 + r.2) / 2 - 700).abs() <= 4, "the card's window {r:?} is not at the pointer");
+    for up in [0, 25, 60] { assert!(!class_of(unsafe { WindowFromPoint(POINT { x: 700, y: 420 - up }) }).starts_with("OwlCursor"), "the card's window catches clicks"); }
+    let (mut gap, mut both, mut back) = (0, false, false);
+    for _ in 0..12000 { let (c, p) = (shown("OwlCursorCard"), shown("OwlCursorLayer")); if !c && !p { gap += 1; } both |= p; if both && c && !p { back = true; break; } nap(1); }
+    println!("the card failed and the processor took over: {both}; looks with no owl at all: {gap}; the card came back: {back}");
+    assert!(both && back && gap < 30); assert!(owl.try_wait().unwrap().is_none()); shoot(&shots, "8-card-again"); quit(&mut owl); let _ = std::fs::remove_dir_all(&appdata);
 }

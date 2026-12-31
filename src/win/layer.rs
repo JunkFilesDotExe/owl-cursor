@@ -57,7 +57,8 @@ impl Layer {
     pub fn hide(&mut self) { if self.shown { unsafe { ShowWindow(self.hwnd, SW_HIDE); } self.shown = false; } }
     /// Menus and tooltips open above older windows, so ask for the top again now and then.
     pub fn raise(&self, after: HWND) {
-        if self.shown { unsafe { SetWindowPos(self.hwnd, after, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_NOOWNERZORDER | SWP_NOSENDCHANGING); } }
+        if self.shown { Layer::raise_window(self.hwnd, after); }
     }
+    pub fn raise_window(h: HWND, after: HWND) { unsafe { SetWindowPos(h, after, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_NOOWNERZORDER | SWP_NOSENDCHANGING); } }
 }
 impl Drop for Layer { fn drop(&mut self) { unsafe { DestroyWindow(self.hwnd); DeleteDC(self.dc); if !self.bmp.is_null() { DeleteObject(self.bmp); } } } }

@@ -3,6 +3,9 @@
 pub mod brain;
 pub mod draw;
 mod ink;
+pub mod shapes;
+#[cfg(windows)]
+pub mod gpu;
 pub mod math;
 pub mod rig;
 pub use brain::{CursorKind, Input, Owl, Trick, TRICKS};
