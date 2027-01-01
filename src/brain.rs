@@ -26,6 +26,7 @@ pub struct Input {
     pub free: bool,                    // nobody leads it: x and y are its own doing (see `roam`), and the hand has no part in it
     pub fit: f32,                      // no bigger than this, 1 being its usual size; 0: no limit
     pub eye: Option<(f32, f32)>,       // something near to look at
+    pub carry: bool,                   // it has hold of something and flies off with that
     pub loose: bool,                   // any side of the zone will do, and no spot in particular
     pub side: f32,                     // which side of the zone it stands on: radians, clockwise from the top
     pub keys: u8,                      // key presses since the last frame: how many, never which
@@ -146,6 +147,9 @@ impl Owl {
     /// Which feet (left, right) are standing still on the ground.
     pub fn planted(&self) -> [bool; 2] { self.feet.map(|f| self.grounded && !f.up) }
 
+    /// Where its feet are, left and right, on the screen.
+    pub fn feet_at(&self) -> [(f32, f32); 2] { self.feet.map(|f| f.at) }
+
     /// Appear at a spot without flying there.
     pub fn place(&mut self, x: f32, y: f32) { self.x = x; self.y = y; self.vx = 0.; self.vy = 0.; self.last = (x, y); self.started = true; self.still = 0.0; self.grounded = false; }
     fn tumble(&mut self, dir: f32) {
@@ -265,14 +269,14 @@ impl Owl {
 
         // --- dragging ---
         if i.clicks[0] > 0 { self.press_at = (i.x, i.y); }
-        self.drag = i.left && !aside && i.cursor != CursorKind::Text && (self.drag || ((i.x - self.press_at.0) / u).hypot((i.y - self.press_at.1) / u) > 9.0);
+        self.drag = i.carry || i.left && !aside && i.cursor != CursorKind::Text && (self.drag || ((i.x - self.press_at.0) / u).hypot((i.y - self.press_at.1) / u) > 9.0);
         self.held = if i.left || i.right || i.middle { self.held + dt } else { 0.0 };
 
         // --- gait ---
         self.gait_t += dt;
         let was = self.gait;
         let (up_at, down_at) = if aside { (80.0, 44.0) } else { (52.0, 13.0) }; // spread wings need room, so beside the pointer it walks more
-        let wants_fly = far > up_at || (self.drag && far > 3.0);
+        let wants_fly = far > up_at || (self.drag && far > 3.0) || i.carry;
         self.gait = match self.gait {
             Gait::Fly if self.gait_t > 0.30 && (far < down_at || aside && far < 130.0 && speed < 50.0) && !self.drag => Gait::Stand,
             Gait::Fly => Gait::Fly,

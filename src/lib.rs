@@ -9,6 +9,8 @@ pub mod shapes;
 #[cfg(windows)]
 pub mod gpu;
 pub mod math;
+pub mod mischief;
+pub mod note;
 pub mod rig;
 pub mod update;
 pub mod roam;
