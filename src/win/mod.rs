@@ -43,7 +43,7 @@ const HOST_CLASS: &str = "OwlCursorHost";
 const ROOMY: f32 = 1.0e6;
 
 mod id {
-    pub const PAUSE: usize = 1; pub const YARN: usize = 2; pub const HIDE_ARROW: usize = 3; pub const AUTOSTART: usize = 4; pub const QUIT: usize = 5; pub const FAST: usize = 6; pub const SETTINGS: usize = 7; pub const CARD: usize = 8; pub const SMOOTH: usize = 9; pub const CHECK: usize = 10; pub const UPDATE: usize = 11; pub const HOLIDAYS: usize = 12; pub const CHECK_NOW: usize = 13; pub const INSTALL: usize = 14; pub const FREE: usize = 16; pub const CALL: usize = 17; pub const DEV: usize = 500;
+    pub const PAUSE: usize = 1; pub const YARN: usize = 2; pub const HIDE_ARROW: usize = 3; pub const AUTOSTART: usize = 4; pub const QUIT: usize = 5; pub const FAST: usize = 6; pub const SETTINGS: usize = 7; pub const CARD: usize = 8; pub const SMOOTH: usize = 9; pub const CHECK: usize = 10; pub const UPDATE: usize = 11; pub const HOLIDAYS: usize = 12; pub const CHECK_NOW: usize = 13; pub const INSTALL: usize = 14; pub const FREE: usize = 16; pub const CALL: usize = 17; pub const LOOSE: usize = 18; pub const DEV: usize = 500;
     pub const THEME: usize = 100; pub const SIZE: usize = 200; pub const TRICK: usize = 300; pub const LANG: usize = 400;
 }
 
@@ -331,10 +331,11 @@ impl App {
         let hidden = arrow::hidden();
         let kind = self.cursors.iter().find(|c| c.0 == ci.hCursor).map_or(CursorKind::Other, |c| c.1);
         // With the arrow hidden the owl is the pointer, and cannot stand beside itself.
-        let zone = if self.set.hide_arrow || hidden { 0.0 } else { self.set.distance as f32 * self.dpi }; self.ring.frame(self.inst, (pt.x, pt.y), zone, self.dpi);
+        // Anywhere but on it is still not on it.
+        let zone = if self.set.hide_arrow || hidden { 0.0 } else { self.set.distance.max(if self.set.loose { 14 } else { 0 }) as f32 * self.dpi }; self.ring.frame(self.inst, (pt.x, pt.y), zone, self.dpi);
         let input = Input {
             x: px, y: py, unit: k, left: self.held[0], right: self.held[1], middle: self.held[2], clicks: heard.clicks, wheel: heard.wheel,
-            cursor: kind, menu: self.menu, glued: hidden, room_top, room_right, room_left, room_bottom, zone, side: (self.set.side as f32).to_radians(),
+            cursor: kind, menu: self.menu, glued: hidden, room_top, room_right, room_left, room_bottom, zone, loose: self.set.loose, side: (self.set.side as f32).to_radians(),
             keys, caret: scout::caret(), hour: self.holiday.hour(), second: (self.holiday.now().second % 60.0) as f32, ..Default::default()
         };
         if self.news.as_ref().is_some_and(|n| matches!(n.stage, errand::Stage::Waiting(_))) && now - self.asked_where > Duration::from_secs(1) { self.asked_where = now; let _ = self.asks.send(Ask::Where); }
@@ -498,7 +499,7 @@ impl App {
             id::PAUSE => { self.paused = !self.paused; if !self.paused { self.away = true; } }
             id::YARN => { self.set.yarn = !self.set.yarn; self.apply_toys(); }
             id::FREE => { self.set.free = !self.set.free; self.free.called = false; } id::CALL => { self.call(); return; }
-            id::HIDE_ARROW => self.set.hide_arrow = !self.set.hide_arrow,
+            id::HIDE_ARROW => self.set.hide_arrow = !self.set.hide_arrow, id::LOOSE => { self.set.loose = !self.set.loose; self.ring.show(); }
             id::AUTOSTART => settings::set_autostart(!settings::autostart()),
             id::FAST => self.set.fast = !self.set.fast, id::SMOOTH => self.set.smooth = !self.set.smooth,
             id::HOLIDAYS => self.set.holidays = !self.set.holidays,

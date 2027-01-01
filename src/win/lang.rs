@@ -20,7 +20,7 @@ pub struct Words {
     pub check: &'static str, pub check_now: &'static str, pub answers: [&'static str; 3], pub check_note: &'static str, pub is_here: fn(&str) -> String, pub update: &'static str, pub updating: &'static str, pub update_failed: &'static str, pub update_to: fn(&str, bool) -> String,
     pub keys: &'static str, pub key_names: [&'static str; 3], pub keys_note: &'static str, pub keys_taken: &'static str,
     pub home: &'static str, pub home_hot: &'static str, pub install: &'static str, pub leave: &'static str, pub leave_settings: &'static str, pub leave_yes: &'static str, pub leave_no: &'static str,
-    pub distance: &'static str, pub side: &'static str, pub on_arrow: &'static str, pub sides: [&'static str; 8],
+    pub distance: &'static str, pub side: &'static str, pub on_arrow: &'static str, pub any_side: &'static str, pub sides: [&'static str; 8],
     pub free: &'static str, pub come_here: &'static str, pub let_go: &'static str,
     pub holidays: &'static str,
 }
@@ -35,7 +35,7 @@ const EN: Words = Words {
     update_to: |v, failed| if failed { format!("Update to {v} (didn't work, try again)") } else { format!("Update to {v}") },
     keys: "Shortcuts", key_names: ["Pause or wake", "Do a trick", "Call the free owl"], keys_note: "Click a box and press the keys. Backspace clears it.", keys_taken: "That shortcut is already in use. Try a different one.",
     home: "I live here!", home_hot: "Settings", install: "Install", leave: "Remove the owl from this PC?", leave_settings: "Delete my settings too", leave_yes: "Remove", leave_no: "Keep it",
-    distance: "Distance from arrow", side: "Side", on_arrow: "On the arrow", sides: ["Above", "Upper right", "Right", "Lower right", "Below", "Lower left", "Left", "Upper left"],
+    distance: "Distance from arrow", side: "Side", on_arrow: "On the arrow", any_side: "Any side", sides: ["Above", "Upper right", "Right", "Lower right", "Below", "Lower left", "Left", "Upper left"],
     free: "Free owl (it lives on the desktop)", come_here: "Come here", let_go: "Off you go",
     holidays: "Holidays",
 };
@@ -50,7 +50,7 @@ const RU: Words = Words {
     update_to: |v, failed| if failed { format!("Обновить до {v} (не вышло, попробовать ещё)") } else { format!("Обновить до {v}") },
     keys: "Сочетания клавиш", key_names: ["Пауза", "Показать трюк", "Позвать сову"], keys_note: "Щёлкните поле и нажмите клавиши. Backspace очищает.", keys_taken: "Это сочетание уже занято. Попробуйте другое.",
     home: "Я живу здесь!", home_hot: "Настройки", install: "Установить", leave: "Удалить сову с этого компьютера?", leave_settings: "Удалить и мои настройки", leave_yes: "Удалить", leave_no: "Оставить",
-    distance: "До стрелки", side: "Сторона", on_arrow: "На стрелке", sides: ["Сверху", "Справа сверху", "Справа", "Справа снизу", "Снизу", "Слева снизу", "Слева", "Слева сверху"],
+    distance: "До стрелки", side: "Сторона", on_arrow: "На стрелке", any_side: "Любая", sides: ["Сверху", "Справа сверху", "Справа", "Справа снизу", "Снизу", "Слева снизу", "Слева", "Слева сверху"],
     free: "Вольная сова (живёт на рабочем столе)", come_here: "Лети сюда", let_go: "Лети гуляй",
     holidays: "Праздники",
 };

@@ -27,7 +27,7 @@ function build() {
   }));
   const size = h("input#size", { type: "range", min: 40, max: 200, step: 5, ariaLabel: W.size, oninput: e => send("size", e.target.value), onchange: () => send("save") });
   const far = h("input#distance", { type: "range", min: 0, max: 160, step: 5, ariaLabel: W.distance, oninput: e => { set.distance = +e.target.value; send("distance", set.distance); fill(); }, onchange: () => send("save") });
-  const place = h("div.card#place", {}, dial(), h("div", {}, h("header", {}, h("b", {}, W.place), h("output#where")), h("p.note#place-note"), h("header", {}, h("b", {}, W.distance), h("output#far")), far));
+  const place = h("div.card#place", {}, dial(), h("div", {}, h("header", {}, h("b", {}, W.place), h("input.switch#spot", { type: "checkbox", ariaLabel: W.place, onchange: e => send("loose", +!e.target.checked) })), h("p.note#place-note"), h("header", {}, h("b", {}, W.distance), h("output#far")), far));
   const lights = set.festive && set.holidays;
   const looks = h("div.page", {},
     h("div.card", {}, colours, h("div.size", {}, h("header", {}, h("b", {}, W.size), h("output")), size)),
@@ -55,10 +55,10 @@ function fill() {
   for (const id of ["free", "yarn", "hide", "holidays", "auto", "check", "fast", "smooth", "card"]) $("#" + id).checked = set[id];
   [...$("#colours").children].forEach((b, i) => b.ariaChecked = i === set.colour); [...$(".pick").children].forEach((b, i) => b.ariaChecked = i === set.choice);
   const s = $("#size"); if (document.activeElement !== s || !held) s.value = set.size; s.style.setProperty("--at", (s.value - 40) / 1.6 + "%"); $("output").textContent = (held ? s.value : set.size) + "%";
-  const f = $("#distance"), d = $("#dial"), side = W.sides[Math.round(set.side / 45) % 8], where = set.distance ? side : W.on_arrow; f.value = set.distance; f.style.setProperty("--at", set.distance / 1.6 + "%"); $("#far").textContent = set.distance + " px"; $("#where").textContent = where;
+  const f = $("#distance"), d = $("#dial"), side = W.sides[Math.round(set.side / 45) % 8], where = set.loose ? W.place_loose : set.distance ? side : W.on_arrow; f.value = set.distance; f.style.setProperty("--at", set.distance / 1.6 + "%"); $("#far").textContent = set.distance + " px";
   const a = set.side * Math.PI / 180, r = set.distance ? 41 : 0; $("#thumb").style.translate = `${Math.sin(a) * r}px ${-Math.cos(a) * r}px`; d.ariaValueNow = set.side; d.ariaValueText = where;
   // With the arrow hidden, the owl is the pointer and cannot stand beside it.
-  $("#place").classList.toggle("off", set.hide); f.disabled = set.hide; d.ariaDisabled = set.hide; d.tabIndex = set.hide ? -1 : 0; $("#place-note").textContent = set.hide ? W.place_off : set.free ? W.place_free : W.place_hint; $("#place-note").hidden = !set.hide && !set.free && !!set.distance;
+  const still = set.hide || set.loose; $("#place").classList.toggle("off", set.hide); d.classList.toggle("still", still); d.classList.toggle("any", set.loose); $("#spot").checked = !set.loose; f.disabled = $("#spot").disabled = set.hide; d.ariaDisabled = still; d.tabIndex = still ? -1 : 0; $("#place-note").textContent = set.hide ? W.place_off : set.free ? W.place_free : set.loose ? where : set.distance ? side : W.place_hint;
   document.querySelectorAll(".key").forEach((b, i) => { if (b.classList.contains("on")) return; b.replaceChildren(...keyNames(set.keys[i])); b.classList.toggle("empty", !set.keys[i]); b.nextSibling.hidden = !set.keys[i]; });
   $("#keys-note").hidden = !set.taken;
   $("#meet").hidden = !["ask", "failed"].includes(set.install); $("#meet p").textContent = set.install === "failed" ? W.failed : W.meet_note; $("#offer").hidden = set.install !== "offer";
@@ -77,7 +77,7 @@ function dial() {
   const c = h("canvas"); swatches.push({ canvas: c, colour: () => set.colour, k: .37, ground: 38 });
   const to = side => { side = (Math.round(side) + 360) % 360; if (!set.distance) { set.distance = 30; send("distance", 30); } if (side !== set.side) { set.side = side; send("side", side); } fill(); };
   const at = e => { const r = d.getBoundingClientRect(), x = e.clientX - r.x - r.width / 2, y = e.clientY - r.y - r.height / 2; if (Math.hypot(x, y) < 12) return; const a = Math.atan2(x, -y) * 180 / Math.PI, even = Math.round(a / 45) * 45; to(Math.abs(a - even) < 5 ? even : a); };
-  const off = () => set.hide;
+  const off = () => set.hide || set.loose;
   const d = h("div#dial", { role: "slider", tabIndex: 0, ariaLabel: W.place, ariaValueMin: 0, ariaValueMax: 359,
     onpointerdown: e => { if (off() || e.button) return; d.setPointerCapture(e.pointerId); d.classList.add("on"); at(e); }, onpointermove: e => d.classList.contains("on") && at(e),
     onlostpointercapture: () => { d.classList.remove("on"); send("save"); },

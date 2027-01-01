@@ -52,7 +52,7 @@ impl App {
     unsafe fn page_changed(&mut self, l: &str) {
         use super::id; let mut w = l.split(' '); let what = w.next().unwrap_or(""); let n: Vec<usize> = w.map_while(|n| n.parse().ok()).collect(); let first = n.first().copied().unwrap_or(0);
         let s = &self.set; let on = first != 0;
-        for (name, is, pick) in [("yarn", s.yarn, id::YARN), ("free", s.free, id::FREE), ("hide", s.hide_arrow, id::HIDE_ARROW), ("holidays", s.holidays, id::HOLIDAYS), ("auto", autostart(), id::AUTOSTART), ("check", s.check_updates, id::CHECK), ("fast", s.fast, id::FAST), ("smooth", s.smooth, id::SMOOTH), ("card", s.card, id::CARD)] {
+        for (name, is, pick) in [("yarn", s.yarn, id::YARN), ("free", s.free, id::FREE), ("loose", s.loose, id::LOOSE), ("hide", s.hide_arrow, id::HIDE_ARROW), ("holidays", s.holidays, id::HOLIDAYS), ("auto", autostart(), id::AUTOSTART), ("check", s.check_updates, id::CHECK), ("fast", s.fast, id::FAST), ("smooth", s.smooth, id::SMOOTH), ("card", s.card, id::CARD)] {
             if name == what { if is != on { self.chosen(pick); } return; }
         }
         match what {
@@ -76,8 +76,8 @@ impl App {
         if self.page.is_none() { return; } let _ = self.meter.look();
         let l = lang::resolve(self.set.lang); let w = l.words(); let now = self.holiday.now(); let s = &self.set;
         let answer = match self.asked { None => String::new(), Some(Answer::Asking) => w.answers[0].into(), Some(Answer::Newest) => w.answers[1].into(), Some(Answer::Silence) => w.answers[2].into(), Some(Answer::Newer(v)) => (w.is_here)(&v.to_string()) };
-        let text = format!("{{\"version\":\"{}\",\"lang\":\"{}\",\"choice\":{},\"colour\":{},\"size\":{:.0},\"yarn\":{},\"free\":{},\"hide\":{},\"distance\":{},\"side\":{},\"holidays\":{},\"auto\":{},\"check\":{},\"fast\":{},\"smooth\":{},\"card\":{},\"keys\":[{},{},{}],\"taken\":{},\"answer\":{},\"asking\":{},\"cost\":{},\"hat\":{},\"festive\":{},\"hour\":{},\"install\":\"{}\"}}",
-            env!("CARGO_PKG_VERSION"), if l == lang::Lang::Ru { "ru" } else { "en" }, s.lang, s.theme, s.scale * 100.0, s.yarn, s.free, s.hide_arrow, s.distance, s.side, s.holidays, autostart(), s.check_updates, s.fast, s.smooth, s.card, s.keys[0], s.keys[1], s.keys[2], self.keys_taken.contains(&true), quoted(&answer), self.asked == Some(Answer::Asking), quoted(&self.cost_text()), self.owl.hat as u8, now.festive(), (now.second / 3600.0) as u32,
+        let text = format!("{{\"version\":\"{}\",\"lang\":\"{}\",\"choice\":{},\"colour\":{},\"size\":{:.0},\"yarn\":{},\"free\":{},\"hide\":{},\"distance\":{},\"side\":{},\"loose\":{},\"holidays\":{},\"auto\":{},\"check\":{},\"fast\":{},\"smooth\":{},\"card\":{},\"keys\":[{},{},{}],\"taken\":{},\"answer\":{},\"asking\":{},\"cost\":{},\"hat\":{},\"festive\":{},\"hour\":{},\"install\":\"{}\"}}",
+            env!("CARGO_PKG_VERSION"), if l == lang::Lang::Ru { "ru" } else { "en" }, s.lang, s.theme, s.scale * 100.0, s.yarn, s.free, s.hide_arrow, s.distance, s.side, s.loose, s.holidays, autostart(), s.check_updates, s.fast, s.smooth, s.card, s.keys[0], s.keys[1], s.keys[2], self.keys_taken.contains(&true), quoted(&answer), self.asked == Some(Answer::Asking), quoted(&self.cost_text()), self.owl.hat as u8, now.festive(), (now.second / 3600.0) as u32,
             if self.dev.again && !s.settled { "ask" } else if super::install::is_this_it() { "done" } else if self.install_failed { "failed" } else if s.settled { "offer" } else { "ask" });
         let p = self.page.as_mut().unwrap(); if p.told != text { let _ = p.to.send(text.clone()); p.told = text; }
     }

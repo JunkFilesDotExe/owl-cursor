@@ -26,6 +26,7 @@ pub struct Input {
     pub free: bool,                    // nobody leads it: x and y are its own doing (see `roam`), and the hand has no part in it
     pub fit: f32,                      // no bigger than this, 1 being its usual size; 0: no limit
     pub eye: Option<(f32, f32)>,       // something near to look at
+    pub loose: bool,                   // any side of the zone will do, and no spot in particular
     pub side: f32,                     // which side of the zone it stands on: radians, clockwise from the top
     pub keys: u8,                      // key presses since the last frame: how many, never which
     pub caret: Option<(f32, f32)>,     // where text is being typed, if the app says so
@@ -238,7 +239,7 @@ impl Owl {
         let tuck = smooth(1.0 - i.room_top / (up * u)); // 1 when there is no room above: step down beside the pointer
         let side = if i.room_right < 90.0 * u { -1.0 } else { 1.0 };
         let (mut tx, mut ty) = (i.x + tuck * side * 46.0 * u, i.y + ((up + 4.0) * u - i.room_top).max(0.0) * tuck.sqrt());
-        if aside { (tx, ty) = self.stand_around(dt, i, u); }
+        if aside { (tx, ty) = if i.loose { self.stand_anywhere(i, u) } else { self.stand_around(dt, i, u) }; }
         if !i.glued {
             if let Some((ax, ay)) = self.pet { tx = ax; ty = ay + 62.0 * u; }
             if self.crouching() || self.found() { (tx, ty) = self.den; }

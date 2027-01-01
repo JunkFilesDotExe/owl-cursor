@@ -35,7 +35,7 @@ unsafe extern "system" fn proc(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LRESULT
         WM_COMMAND => a.panel_changed((w & 0xFFFF) as i32, (w >> 16) as u32),
         WM_HSCROLL => {
             let at = SendMessageW(l as HWND, TBM_GETPOS, 0, 0);
-            match GetDlgCtrlID(l as HWND) { DISTANCE => { a.set.distance = at as u16 * 5; a.ring.show(); a.show_place(); } SIDE => { a.set.side = at as u16 * 15 % 360; a.ring.show(); a.show_place(); } _ => { a.set.scale = at as f32 * 0.05; a.show_scale(); } }
+            match GetDlgCtrlID(l as HWND) { DISTANCE => { a.set.distance = at as u16 * 5; a.ring.show(); a.show_place(); } SIDE => { a.set.loose = at == 24; if !a.set.loose { a.set.side = at as u16 * 15 % 360; } a.ring.show(); a.show_place(); } _ => { a.set.scale = at as f32 * 0.05; a.show_scale(); } }
             if (w & 0xFFFF) as u32 == TB_ENDTRACK { a.save(); }
         }
         WM_TIMER => { a.show_preview(); if a.meter.look() { a.show_cost(); } }
@@ -140,7 +140,7 @@ impl App {
         SendMessageW(bar, TBM_SETRANGE, 0, (8 | 40 << 16) as LPARAM); // 40% to 200%, in steps of 5%
         SendMessageW(bar, TBM_SETPAGESIZE, 0, 4); SendMessageW(bar, WM_CHANGEUISTATE, 1 | 1 << 16, 0); // no dotted frame
         y += 30;
-        for (i, name, most) in [(DISTANCE, words.distance, FARTHEST as i32 / 5), (SIDE, words.side, 23)] {
+        for (i, name, most) in [(DISTANCE, words.distance, FARTHEST as i32 / 5), (SIDE, words.side, 24 /* one past the last: any */)] {
             put(label.as_ptr(), name, 0, (x, y + 4, 112, 20), -1, false); put(label.as_ptr(), "", 0, (x2 + w2 - 82, y + 4, 82, 20), i + 100, false);
             let bar = put(TRACKBAR_CLASSW, name, WS_TABSTOP | TBS_NOTICKS | TBS_HORZ, (x2 - 6, y, w2 - 82, 28), i, false);
             SendMessageW(bar, TBM_SETRANGE, 0, (most << 16) as LPARAM); SendMessageW(bar, TBM_SETPAGESIZE, 0, 3); SendMessageW(bar, WM_CHANGEUISTATE, 1 | 1 << 16, 0); y += 30;
@@ -187,7 +187,7 @@ impl App {
         let Some(p) = &self.panel else { return };
         SendMessageW(p.kid(COLOUR), CB_SETCURSEL, self.set.theme, 0); SendMessageW(p.kid(LANGUAGE), CB_SETCURSEL, self.set.lang, 0);
         SendMessageW(p.kid(SIZE_BAR), TBM_SETPOS, 1, (self.set.scale * 20.0).round() as LPARAM); self.show_scale();
-        SendMessageW(p.kid(DISTANCE), TBM_SETPOS, 1, (self.set.distance / 5) as LPARAM); SendMessageW(p.kid(SIDE), TBM_SETPOS, 1, (self.set.side / 15) as LPARAM); self.show_place();
+        SendMessageW(p.kid(DISTANCE), TBM_SETPOS, 1, (self.set.distance / 5) as LPARAM); SendMessageW(p.kid(SIDE), TBM_SETPOS, 1, if self.set.loose { 24 } else { self.set.side / 15 } as LPARAM); self.show_place();
         for (i, on) in [(FAST, self.set.fast), (SMOOTH, self.set.smooth), (CARD, self.set.card), (YARN, self.set.yarn), (HIDE, self.set.hide_arrow), (AUTO, autostart()), (CHECK, self.set.check_updates), (HOLIDAYS, self.set.holidays), (FREE, self.set.free)] { SendMessageW(p.kid(i), BM_SETCHECK, on as usize, 0); }
         for (i, k) in self.set.keys.iter().enumerate() { SendMessageW(p.kid(KEY + i as i32), HKM_SETHOTKEY, *k as usize, 0); }
     }
@@ -200,8 +200,8 @@ impl App {
     unsafe fn show_scale(&self) { if let Some(p) = &self.panel { SetWindowTextW(p.kid(SIZE_BAR + 100), wide(&format!("{:.0}%", self.set.scale * 100.0)).as_ptr()); } }
 
     unsafe fn show_place(&self) {
-        let Some(p) = &self.panel else { return }; let w = lang::resolve(self.set.lang).words(); let (free, on) = (!self.set.hide_arrow, self.set.distance > 0);
-        SetWindowTextW(p.kid(DISTANCE + 100), wide(&if on { self.set.distance.to_string() } else { w.on_arrow.into() }).as_ptr()); SetWindowTextW(p.kid(SIDE + 100), wide(w.sides[(self.set.side as usize + 22) / 45 % 8]).as_ptr());
+        let Some(p) = &self.panel else { return }; let w = lang::resolve(self.set.lang).words(); let (free, on) = (!self.set.hide_arrow, self.set.distance > 0 || self.set.loose);
+        SetWindowTextW(p.kid(DISTANCE + 100), wide(&if on { self.set.distance.to_string() } else { w.on_arrow.into() }).as_ptr()); SetWindowTextW(p.kid(SIDE + 100), wide(if self.set.loose { w.any_side } else { w.sides[(self.set.side as usize + 22) / 45 % 8] }).as_ptr());
         EnableWindow(p.kid(DISTANCE), free as i32); EnableWindow(p.kid(SIDE), (free && on) as i32);
     }
 
