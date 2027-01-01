@@ -1,6 +1,6 @@
 //! Plays New Year on a real Windows desktop, with a clock that can be set. Pictures go to target/shots.
-//! cargo test --release --features pretend-holidays --target-dir target/holidays --test holidays -- --nocapture --test-threads=1
-#![cfg(all(windows, feature = "pretend-holidays"))]
+//! cargo test --release --features long-tests --test holidays -- --nocapture --test-threads=1
+#![cfg(windows)]
 use std::{path::PathBuf, process::{Child, Command}, ptr::{null, null_mut}, sync::Mutex, time::{Duration, Instant}};
 use windows_sys::Win32::{Foundation::*, Graphics::Gdi::*, UI::{HiDpi::*, Input::KeyboardAndMouse::*, WindowsAndMessaging::*}};
 
@@ -23,7 +23,7 @@ impl Drop for Running { fn drop(&mut self) { let _ = self.0.kill(); let _ = self
 fn start(clock: &str, card: &str, more: &str) -> Running {
     unsafe { SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2); } let dir = std::env::temp_dir().join(format!("owl holidays {}", std::process::id())); let d = dir.join("OwlCursor"); std::fs::create_dir_all(&d).unwrap();
     std::fs::write(d.join("settings.txt"), format!("greeted=yes\nplain_settings=yes\nsettled=yes\nshown_home=yes\nlanguage=en\ngraphics_card={}\n{more}", if card.is_empty() { "no" } else { "yes" })).unwrap();
-    let c = Command::new(env!("CARGO_BIN_EXE_owl-cursor")).env("APPDATA", &dir).env("OWL_CLOCK", clock).env("OWL_TEST_CARD", card).spawn().unwrap(); let r = Running(c, dir); let t = Instant::now(); let mut n = 0; while size() == 0 { n += 1; fidget(n); nap(30); assert!(t.elapsed().as_secs() < 10, "no owl"); } r
+    let c = Command::new(env!("CARGO_BIN_EXE_owl-cursor")).env("APPDATA", &dir).env("OWL_DEV", "1").env("OWL_CLOCK", clock).env("OWL_TEST_CARD", card).spawn().unwrap(); let r = Running(c, dir); let t = Instant::now(); let mut n = 0; while size() == 0 { n += 1; fidget(n); nap(30); assert!(t.elapsed().as_secs() < 10, "no owl"); } r
 }
 /// Fidget for so long, taking pictures now and then. Gives back the widest and the last size of the owl's window.
 fn watch(name: &str, seconds: u64, every: u64) -> (i32, i32) { let t = Instant::now(); let (mut n, mut shots, mut most) = (0, 0, 0); while t.elapsed().as_secs() < seconds { n += 1; fidget(n); most = most.max(size()); if t.elapsed().as_millis() as u64 >= shots * every { shoot(&format!("{name}-{shots:02}")); shots += 1; } nap(20); } (most, size()) }

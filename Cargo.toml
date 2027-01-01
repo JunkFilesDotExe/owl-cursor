@@ -18,14 +18,23 @@ default = ["page"]
 # The settings as a web page, in a process of its own while they are open. Without it, or where Windows has no web view,
 # the settings are ordinary Windows controls (src/win/window.rs).
 page = ["dep:wry"]
-# For trying out the sign and the letter: pretends that there is an update.
-pretend-update = []
 # For tests/updater.rs: takes the key and the address of the releases from the environment. Never in a release.
 test-updates = []
-# Never in a release either: a clock that can be set, to see the holidays at any time.
-pretend-holidays = []
-# Nor this: the introduction can be played again from the icon's menu.
-try-out = []
+# Changes nothing in the program: picks the tests that take the desktop over for minutes.
+long-tests = []
+
+[[test]]
+name = "free"
+required-features = ["long-tests"]
+[[test]]
+name = "holidays"
+required-features = ["long-tests"]
+[[test]]
+name = "install"
+required-features = ["long-tests"]
+[[test]]
+name = "updater"
+required-features = ["long-tests", "test-updates"]
 
 [dependencies]
 minisign-verify = "0.3"

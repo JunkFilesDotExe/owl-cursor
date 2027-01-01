@@ -1,6 +1,6 @@
 //! The free owl on a real desktop, with windows that this test puts up. Other programs' windows are only looked at.
-//! cargo test --release --features pretend-holidays --test free -- --nocapture --test-threads=1
-#![cfg(all(windows, feature = "pretend-holidays"))]
+//! cargo test --release --features long-tests --test free -- --nocapture --test-threads=1
+#![cfg(windows)]
 use std::{path::PathBuf, process::{Child, Command}, ptr::{null, null_mut}, sync::Mutex, time::{Duration, Instant}};
 use windows_sys::Win32::{Foundation::*, Graphics::Gdi::*, System::LibraryLoader::GetModuleHandleW, UI::{HiDpi::*, Input::KeyboardAndMouse::*, WindowsAndMessaging::*}};
 
@@ -36,7 +36,7 @@ struct Home(Child, PathBuf);
 impl Home { fn new(settings: &str, hurry: &str) -> Home {
     unsafe { SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2); } let dir = std::env::temp_dir().join(format!("owl free {}", std::process::id())); let _ = std::fs::remove_dir_all(&dir); std::fs::create_dir_all(dir.join("OwlCursor")).unwrap();
     std::fs::write(dir.join("OwlCursor/settings.txt"), format!("free_owl=yes\ngreeted=yes\nlanguage=en\nholidays=no\ncheck_for_updates=no\nplain_settings=yes\nsettled=yes\nshown_home=yes\n{settings}")).unwrap(); go(1000, 40);
-    let c = Command::new(env!("CARGO_BIN_EXE_owl-cursor")).env("APPDATA", &dir).env("OWL_HURRY", hurry).env("OWL_CLOCK", "2026-07-01 12:00:00").spawn().unwrap(); let h = Home(c, dir); until("the owl", 15, || unsafe { IsWindowVisible(owl()) } != 0); h } }
+    let c = Command::new(env!("CARGO_BIN_EXE_owl-cursor")).env("APPDATA", &dir).env("OWL_HURRY", hurry).env("OWL_DEV", "1").env("OWL_CLOCK", "2026-07-01 12:00:00").spawn().unwrap(); let h = Home(c, dir); until("the owl", 15, || unsafe { IsWindowVisible(owl()) } != 0); h } }
 impl Drop for Home { fn drop(&mut self) { unsafe { PostMessageW(FindWindowW(wide("OwlCursorHost").as_ptr(), null()), WM_CLOSE, 0, 0); } for _ in 0..40 { if self.0.try_wait().is_ok_and(|x| x.is_some()) { break; } std::thread::sleep(Duration::from_millis(50)); } let _ = self.0.kill(); let _ = self.0.wait(); let _ = std::fs::remove_dir_all(&self.1); } }
 /// The upper edge of a window, as it looks.
 fn top(w: &Win) -> i32 { let mut r: RECT = unsafe { std::mem::zeroed() }; unsafe { if windows_sys::Win32::Graphics::Dwm::DwmGetWindowAttribute(w.0, 9, (&raw mut r).cast(), 16) != 0 { GetWindowRect(w.0, &mut r); } } r.top }

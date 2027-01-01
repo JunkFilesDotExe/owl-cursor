@@ -1,7 +1,7 @@
 //! Installs the owl on a real Windows, watches it introduce itself, and removes it again. The folders are made up for the
 //! test; the entries in the registry are the real ones, and whatever was there comes back afterwards.
-//! cargo test --release --features pretend-holidays --test install -- --nocapture --test-threads=1
-#![cfg(all(windows, feature = "pretend-holidays"))]
+//! cargo test --release --features long-tests --test install -- --nocapture --test-threads=1
+#![cfg(windows)]
 use std::{path::{Path, PathBuf}, process::{Child, Command}, ptr::{null, null_mut}, sync::Mutex, time::{Duration, Instant}};
 use windows_sys::Win32::{Foundation::*, Graphics::Gdi::*, System::{Registry::*, Threading::*}, UI::{Input::KeyboardAndMouse::*, WindowsAndMessaging::*}};
 
@@ -53,7 +53,7 @@ impl Home {
         Home { dir, first: None, startup: read(RUN, "OwlCursor"), clock: "2026-07-01 12:00:00", web: true }
     }
     fn run(&self, exe: &Path, args: &[&str]) -> Child {
-        let mut c = Command::new(exe); c.args(args).env("APPDATA", &self.dir).env("LOCALAPPDATA", &self.dir).env("OWL_CLOCK", self.clock); if !self.web { c.env("WEBVIEW2_BROWSER_EXECUTABLE_FOLDER", r"C:\nothing here"); } c.spawn().unwrap()
+        let mut c = Command::new(exe); c.args(args).env("APPDATA", &self.dir).env("LOCALAPPDATA", &self.dir).env("OWL_DEV", "1").env("OWL_CLOCK", self.clock); if !self.web { c.env("WEBVIEW2_BROWSER_EXECUTABLE_FOLDER", r"C:\nothing here"); } c.spawn().unwrap()
     }
     fn start(&mut self) { self.first = Some(self.run(Path::new(env!("CARGO_BIN_EXE_owl-cursor")), &[])); until("the owl", 10, || pid() != 0); }
     fn place(&self) -> PathBuf { self.dir.join(r"Programs\Owl Cursor\owl-cursor.exe") }

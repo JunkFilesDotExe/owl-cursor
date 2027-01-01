@@ -35,11 +35,11 @@ jobs:
         include:
           - { name: owl, test: "--lib --examples --test owl --test zone --test roam --test party --test update -- --nocapture" }
           - { name: page, test: "--test page -- --nocapture --test-threads=1" }
-          - { name: free, test: "--features pretend-holidays --test free -- --nocapture --test-threads=1" }
-          - { name: install, test: "--features pretend-holidays --test install -- --nocapture --test-threads=1" }
-          - { name: updater, test: "--features test-updates,pretend-holidays --test updater -- --nocapture --test-threads=1" }
-          - { name: new-year, test: "--features pretend-holidays --test holidays -- --nocapture --test-threads=1 both_scenes not_now" }
-          - { name: winter, test: "--features pretend-holidays --test holidays -- --nocapture --test-threads=1 --skip both_scenes --skip not_now" }
+          - { name: free, test: "--features long-tests --test free -- --nocapture --test-threads=1" }
+          - { name: install, test: "--features long-tests --test install -- --nocapture --test-threads=1" }
+          - { name: updater, test: "--features long-tests,test-updates --test updater -- --nocapture --test-threads=1" }
+          - { name: new-year, test: "--features long-tests --test holidays -- --nocapture --test-threads=1 both_scenes not_now" }
+          - { name: winter, test: "--features long-tests --test holidays -- --nocapture --test-threads=1 --skip both_scenes --skip not_now" }
     name: ${{ matrix.name }}
     runs-on: windows-latest
     timeout-minutes: 20

@@ -1,6 +1,6 @@
 //! The whole story of an update on a real desktop, with a server and keys that exist only for this test.
-//! Run with: cargo test --release --features test-updates,pretend-holidays --test updater -- --nocapture --test-threads=1
-#![cfg(all(windows, feature = "test-updates"))]
+//! Run with: cargo test --release --features long-tests,test-updates --test updater -- --nocapture --test-threads=1
+#![cfg(windows)]
 use minisign::{sign, KeyAlgorithm, KeyPair};
 use std::{collections::HashMap, fs, io::{BufRead, BufReader, Cursor, Write}, net::TcpListener, path::PathBuf, process::*, ptr::{null, null_mut}, sync::{Arc, Mutex}, time::Duration};
 use windows_sys::Win32::{Foundation::*, Graphics::Gdi::*, UI::{HiDpi::*, Input::KeyboardAndMouse::*, Shell::*, WindowsAndMessaging::*}};
@@ -52,7 +52,7 @@ impl Home {
         let note = b"owl-cursor 9.8.7\n".to_vec(); h.site.put("latest/download/latest.txt.minisig", h.sign(&note, "the newest version")); h.site.put("latest/download/latest.txt", note); h
     }
     fn sign(&self, data: &[u8], says: &str) -> Vec<u8> { sign(Some(&self.pair.pk), &self.pair.sk, Cursor::new(data), Some(says), None).unwrap().to_string().into_bytes() }
-    fn start(&self) -> Child { Command::new(&self.exe).env("APPDATA", &self.dir).env("LOCALAPPDATA", &self.dir).env("OWL_UPDATE_KEY", self.pair.pk.to_box().unwrap().to_string()).env("OWL_UPDATE_FROM", &self.site.at).env("OWL_CLOCK", self.clock).spawn().unwrap() }
+    fn start(&self) -> Child { Command::new(&self.exe).env("APPDATA", &self.dir).env("LOCALAPPDATA", &self.dir).env("OWL_UPDATE_KEY", self.pair.pk.to_box().unwrap().to_string()).env("OWL_UPDATE_FROM", &self.site.at).env("OWL_DEV", "1").env("OWL_CLOCK", self.clock).spawn().unwrap() }
     fn settings(&self) -> String { fs::read_to_string(self.dir.join("OwlCursor/settings.txt")).unwrap_or_default() }
     fn files(&self) -> Vec<String> { let mut v: Vec<_> = fs::read_dir(&self.dir).unwrap().map(|f| f.unwrap().file_name().into_string().unwrap()).filter(|n| n.contains(".exe")).collect(); v.sort(); v }
 }
