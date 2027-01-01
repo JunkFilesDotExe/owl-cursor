@@ -14,6 +14,8 @@ fn feet() -> (i32, i32) { unsafe { let mut r: RECT = std::mem::zeroed(); GetWind
 const SPOT: (f32, f32) = (0.5, reach());
 const fn reach() -> f32 { let r = owl::draw::REACH; r.1 / (r.1 + r.2) }
 fn mouse(f: u32, d: i32) { unsafe { let i = INPUT { r#type: INPUT_MOUSE, Anonymous: INPUT_0 { mi: MOUSEINPUT { dx: 0, dy: 0, mouseData: d as u32, dwFlags: f, time: 0, dwExtraInfo: 0 } } }; SendInput(1, &i, size_of::<INPUT>() as i32); } }
+/// As a hand moves it, from where it is.
+fn nudge(dx: i32) { unsafe { let i = INPUT { r#type: INPUT_MOUSE, Anonymous: INPUT_0 { mi: MOUSEINPUT { dx, dy: 0, mouseData: 0, dwFlags: MOUSEEVENTF_MOVE, time: 0, dwExtraInfo: 0 } } }; SendInput(1, &i, size_of::<INPUT>() as i32); } }
 fn go(x: i32, y: i32) { unsafe { let (w, h) = (GetSystemMetrics(SM_CXSCREEN), GetSystemMetrics(SM_CYSCREEN)); let i = INPUT { r#type: INPUT_MOUSE, Anonymous: INPUT_0 { mi: MOUSEINPUT { dx: (x * 65536 + 32768) / w, dy: (y * 65536 + 32768) / h, mouseData: 0, dwFlags: MOUSEEVENTF_MOVE | MOUSEEVENTF_ABSOLUTE, time: 0, dwExtraInfo: 0 } } }; SendInput(1, &i, size_of::<INPUT>() as i32); } }
 fn until(what: &str, s: u64, mut f: impl FnMut() -> bool) { let t = Instant::now(); let mut n = 0; while !f() { assert!(t.elapsed().as_secs() < s, "waited in vain: {what}; the owl is at {:?}", feet()); n += 1; go(1000 + n % 2 * 2, 40); nap(40); } println!("{what}: after {:.1?}, at {:?}", t.elapsed(), feet()); }
 /// It has come to rest.
@@ -93,7 +95,7 @@ fn takes_the_pointer_and_gives_it_back() {
     // After that, clicks work as ever.
     nap(600); go(500, 300); nap(200); if apart(feet(), (500, 300)) > 120 { mouse(MOUSEEVENTF_LEFTDOWN, 0); nap(60); mouse(MOUSEEVENTF_LEFTUP, 0); nap(150); assert!(!CLICKS.lock().unwrap().is_empty(), "the shield stays"); }
     // Or shake it.
-    nap(3000); grab(); let t = Instant::now(); let mut n = 0; while { n += 1; mouse(MOUSEEVENTF_MOVE, if n / 5 % 2 == 0 { 45 } else { -45 }); nap(12); t.elapsed().as_secs_f32() < 1.6 } {} assert!(rests(500), "it holds on, shaken or not"); drop(back);
+    nap(3000); grab(); let t = Instant::now(); let mut n = 0; while { n += 1; nudge(if n / 5 % 2 == 0 { 45 } else { -45 }); nap(12); t.elapsed().as_secs_f32() < 1.6 } {} assert!(rests(500), "it holds on, shaken or not"); drop(back);
 }
 #[test]
 fn makes_a_mess_and_goes_to_bed() {
@@ -111,5 +113,9 @@ fn makes_a_mess_and_goes_to_bed() {
 #[test]
 fn a_menace_finds_something_to_do() {
     let _desk = DESK.lock().unwrap_or_else(|e| e.into_inner()); let back = window("Work", 60, 60, 900, 600); let _h = Home::bad("mischief=menace\n", "1", "20"); let t = Instant::now(); let (mut mess, mut paper) = (0, 0); let mut n = 0;
-    while t.elapsed().as_secs() < 60 { n += 1; if n % 10 == 0 { go(980 + n / 10 % 2 * 2, 300); } nap(50); mess = mess.max(litter()); paper = paper.max(notes().len()); } println!("in a minute: up to {mess} things lying around and {paper} notes"); assert!(mess > 10 || paper > 0); shoot("a-minute-later"); drop(back);
+    while t.elapsed().as_secs() < 60 { n += 1; if n % 10 == 0 { go(980 + n / 10 % 2 * 2, 300); } nap(50); mess = mess.max(litter()); paper = paper.max(notes().len()); } println!("in a minute: up to {mess} things lying around and {paper} notes"); assert!(mess > 10 || paper > 0); shoot("a-minute-later");
+    // A film gets a clean screen, and keeps it.
+    prank(4); wait("one more note", 40.0, || { n += 1; if n % 100 == 0 { go(980 + n / 100 % 2 * 2, 300); } if notes().is_empty() && n % 400 == 0 { prank(4); } !notes().is_empty() });
+    let film = unsafe { let class = wide("OwlTestWindow"); let h = CreateWindowExW(0, class.as_ptr(), wide("A film").as_ptr(), WS_POPUP | WS_VISIBLE, 0, 0, GetSystemMetrics(SM_CXSCREEN), GetSystemMetrics(SM_CYSCREEN), null_mut(), null_mut(), GetModuleHandleW(null()), null()); SetForegroundWindow(h); Win(h) };
+    wait("nothing over the film", 4.0, || notes().is_empty() && litter() == 0); for i in 0..120 { go(600 + i % 2 * 2, 400); nap(100); assert!(notes().is_empty() && litter() == 0, "something lies on the film"); } assert!(apart(pointer(), (601, 400)) < 4); drop(film); drop(back);
 }

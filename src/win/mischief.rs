@@ -37,8 +37,10 @@ impl App {
     /// One frame of it. Gives back where the owl wants to be if it is up to something, and whether it has hold of the pointer.
     pub unsafe fn misbehave(&mut self, now: Instant, dt: f32, u: f32, (px, py): (i32, i32), world: &World, heard: &super::Heard, idle: f32) -> Option<((f32, f32), bool)> {
         let level = LEVELS[self.set.mischief].1; let asked = self.free.pranks.wanted.is_some(); if level == Level::Good && !asked && self.free.pranks.mind.is_none() { return None; }
+        // A film or a game gets a clean screen.
+        if scout::WATCHING.load(Relaxed) || world.film { self.end_mischief(); return None; }
         let in_reach = self.in_reach(now); let typing = now - self.last_key < Duration::from_secs(4); let met = self.news.as_ref().is_some_and(|n| !matches!(n.stage, super::errand::Stage::Resting | super::errand::Stage::Letter(_)));
-        let busy = scout::WATCHING.load(Relaxed) || world.film || met || self.introducing(); let p = &mut self.free.pranks; let seed = std::process::id() ^ self.last_input ^ now.elapsed().subsec_nanos();
+        let busy = met || self.introducing(); let p = &mut self.free.pranks; let seed = std::process::id() ^ self.last_input ^ now.elapsed().subsec_nanos();
         let m = p.mind.get_or_insert_with(|| { let mut m = Mischief::new(seed); m.level = level; m }); m.hurry = dev::var("OWL_MISCHIEF").and_then(|s| s.parse().ok()).unwrap_or(1.0);
         if m.level != level { let up = level > m.level; m.level = level; if !m.busy() { m.soon(up); } }
         let was = p.pinned.unwrap_or((px, py)); let pressed = heard.clicks.iter().any(|c| *c > 0);
