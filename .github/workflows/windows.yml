@@ -33,7 +33,7 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { name: owl, test: "--lib --examples --test owl --test zone --test roam --test party --test update -- --nocapture" }
+          - { name: owl, test: "--lib --examples --test owl --test zone --test roam --test mischief --test party --test update -- --nocapture" }
           - { name: page, test: "--test page -- --nocapture --test-threads=1" }
           - { name: free, test: "--features long-tests --test free -- --nocapture --test-threads=1" }
           - { name: install, test: "--features long-tests --test install -- --nocapture --test-threads=1" }
