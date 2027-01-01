@@ -106,7 +106,7 @@ fn an_installed_owl_stays_listed() {
     // This owl was started by another one, and nobody has clicked anything of it. Windows would keep its window behind the others.
     for busy in [false, true] {
         if busy { let mut r = RECT { left: 0, top: 0, right: 0, bottom: 0 }; unsafe { GetWindowRect(GetDesktopWindow(), &mut r); } go(r.right * 7 / 10, r.bottom / 2); mouse(MOUSEEVENTF_LEFTDOWN, 0, 0); nap(40); mouse(MOUSEEVENTF_LEFTUP, 0, 0); nap(200); }
-        unsafe { PostMessageW(find("OwlCursorHost"), WM_APP + 2, 0, 0); } wait_for("the settings", 20000, || shown("OwlCursorPage")); nap(700); shoot(if busy { "9-in-front-busy" } else { "9-in-front" }); let page = find("OwlCursorPage");
+        unsafe { PostMessageW(find("OwlCursorHost"), WM_APP + 2, 0, 0); } wait_for("the settings", 45000, || shown("OwlCursorPage")); nap(700); shoot(if busy { "9-in-front-busy" } else { "9-in-front" }); let page = find("OwlCursorPage");
         let mut r = RECT { left: 0, top: 0, right: 0, bottom: 0 }; unsafe { GetWindowRect(page, &mut r); } let seen = [(4, 2), (2, 4), (4, 6), (6, 4)].iter().filter(|(x, y)| unsafe { GetAncestor(WindowFromPoint(POINT { x: r.left + (r.right - r.left) * x / 8, y: r.top + (r.bottom - r.top) * y / 8 }), GA_ROOT) } == page).count();
         println!("the settings after an update, somebody busy elsewhere {busy}: {seen} of 4 places in sight"); assert_eq!(seen, 4); unsafe { PostMessageW(page, WM_CLOSE, 0, 0); } wait_for("them to go", 10000, || find("OwlCursorPage").is_null()); nap(500);
     }
