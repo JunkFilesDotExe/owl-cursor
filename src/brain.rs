@@ -97,7 +97,7 @@ pub struct Owl {
     pub snows: bool, pub(crate) snow: f32, pub(crate) flake: f32,
     /// How long the owl has been tangled in the string of lights.
     pub(crate) tangled: Option<f32>, pub(crate) freed: bool,
-    pub hat: Hat, pub(crate) party: Option<(Act, f32)>, pub(crate) says: f32,
+    pub hat: Hat, /** Midnight goes on until somebody has had enough of it. */ pub hold: bool, pub(crate) party: Option<(Act, f32)>, pub(crate) says: f32,
     t: f32, seed: u32, started: bool,
 }
 impl Default for Owl { fn default() -> Self { Self::new(7) } }
@@ -116,7 +116,7 @@ impl Owl {
             still: 0., next_fidget: 3.0, next_blink: 2.0, blink: 0., turns: 0., roll_dir: 1.0, held: 0., last: (0., 0.), drag: false,
             press_at: (0., 0.), pspeed: 0., stare: 0., run: (0., 0.), run_t: 0., sweeps: vec![],
             dizzy: 0., spin: 0., pet: None, pet_t: 0., heart: 0., tease: None, den: (0., 0.), last_pounce: -20.0, typing: 0., key_t: 9., foot: false, key_run: 0.,
-            peek: 0., night: 0.5, last_mess: -120.0, around: Default::default(), bits: vec![], zed: 0., snows: false, snow: 0., flake: 1.0, tangled: None, freed: false, hat: Hat::None, party: None, says: 0., t: 0., seed: seed | 1, started: false }
+            peek: 0., night: 0.5, last_mess: -120.0, around: Default::default(), bits: vec![], zed: 0., snows: false, snow: 0., flake: 1.0, tangled: None, freed: false, hat: Hat::None, hold: false, party: None, says: 0., t: 0., seed: seed | 1, started: false }
     }
     pub(crate) fn rnd(&mut self) -> f32 { self.seed ^= self.seed << 13; self.seed ^= self.seed >> 17; self.seed ^= self.seed << 5; (self.seed >> 8) as f32 / 16777216.0 }
     pub fn asleep(&self) -> bool { self.still > self.asleep_at() }

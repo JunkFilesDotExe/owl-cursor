@@ -101,14 +101,14 @@ impl Owl {
 
     /// What happens next. `woken`: the pointer moved, or something else that would wake a sleeper.
     pub(crate) fn party_goes_on(&mut self, dt: f32, i: &Input, woken: bool, u: f32) {
-        let Some((act, t0)) = self.party else { return }; let t = t0 + dt; let mut next = Some((act, t)); let at = |s: f32| t0 < s && t >= s;
+        let Some((act, t0)) = self.party else { return }; let (t0, t) = if self.hold && act == Act::Midnight && t0 >= 4.6 { self.paper(16, 0.0); (0.1, 0.1 + dt) } else { (t0, t0 + dt) }; let mut next = Some((act, t)); let at = |s: f32| t0 < s && t >= s;
         let room = ((self.x - i.x + i.room_left) / u, (i.x + i.room_right - self.x) / u, (self.y - i.y + i.room_top) / u);
         if act != Act::Found { self.still = 0.0; }
         match act {
             Act::Count => {}
             Act::Midnight => {
                 for (n, r) in ROCKETS.iter().enumerate() { if at(r.0) { self.rocket(n, room); } }
-                if at(0.9) || at(2.7) { self.trick = Some((Trick::Hoot, 0.0)); } if at(4.4) { self.trick = Some((Trick::Flap, 0.0)); }
+                if !self.hold && (at(0.9) || at(2.7)) { self.trick = Some((Trick::Hoot, 0.0)); } if at(4.4) && !self.hold { self.trick = Some((Trick::Flap, 0.0)); }
                 if t > 7.5 { next = None; }
             }
             Act::Found => {
