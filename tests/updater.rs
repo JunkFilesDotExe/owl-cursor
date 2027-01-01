@@ -131,8 +131,8 @@ fn ignored_it_becomes_a_letter() {
 fn not_during_the_party() {
     let _desk = DESK.lock().unwrap_or_else(|e| e.into_inner()); let mut h = Home::new("party", ""); h.clock = "2026-12-31 23:59:45"; let mut owl = h.start(); let t = std::time::Instant::now(); let (mut n, mut wide) = (0, 0);
     while t.elapsed().as_secs() < 21 { n += 1; fidget(n); let r = rect("OwlCursorLayer"); wide = wide.max(r.2 - r.0); assert!(!shown("OwlCursorSign"), "a sign after {:?}", t.elapsed()); } assert!(wide > 250, "no party: {wide}");
-    // This clock plays the coming-back scene as well, five seconds after the first one, right in the middle of the errand.
-    wait_for("the sign", 8000, || { n += 1; fidget(n); shown("OwlCursorSign") }); wait_for("the second scene", 8000, || { n += 1; fidget(n); !shown("OwlCursorSign") });
+    // Then it is the next morning, right in the middle of the errand: that is in dev mode's menu.
+    wait_for("the sign", 8000, || { n += 1; fidget(n); shown("OwlCursorSign") }); unsafe { PostMessageW(find("OwlCursorHost"), WM_COMMAND, 511, 0); } wait_for("the second scene", 8000, || { n += 1; fidget(n); !shown("OwlCursorSign") });
     let t = std::time::Instant::now(); let mut wide = 0; while t.elapsed().as_secs() < 8 { n += 1; fidget(n); let r = rect("OwlCursorLayer"); wide = wide.max(r.2 - r.0); assert!(!shown("OwlCursorSign"), "a sign in the second scene"); } assert!(wide > 250, "no second scene: {wide}"); let _ = sign_planted(&h); quit(); let _ = owl.wait(); let _ = fs::remove_dir_all(&h.dir);
 }
 /// "Check now" in the settings, although it has looked today already.
