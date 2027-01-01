@@ -64,7 +64,9 @@ mod desktop {
         println!("the page was there after {:?}", open()); nap(1500); shoot("owl"); nap(300);
         press(590, 150, "the owl is tawny", || h.has("colour=Tawny")); click(810, 262); let size = || std::fs::read_to_string(h.1.join("OwlCursor/settings.txt")).unwrap_or_default().lines().find_map(|l| l.strip_prefix("size=").and_then(|s| s.strip_suffix('%')?.parse::<i32>().ok())); until("the size", 4, || size().is_some_and(|s| (180..200).contains(&s))); 
         // The round control: a click on the ring, the arrow keys, and then the slider for the distance.
-        click(524, 42); nap(300); shoot("behaviour"); click(438, 236); h.soon("side=90"); h.soon("distance=30"); keys(&[VK_RIGHT]); h.soon("side=95"); keys(&[VK_PRIOR]); h.soon("side=135"); click(700, 266); until("the distance", 4, || h.has("distance=100") || h.has("distance=95") || h.has("distance=105")); shoot("place");
+        click(524, 42); nap(300); shoot("behaviour"); click(438, 236); h.soon("side=90"); h.soon("distance=30"); keys(&[VK_RIGHT]); h.soon("side=95"); keys(&[VK_PRIOR]); h.soon("side=135"); click(700, 274); until("the distance", 4, || h.has("distance=100") || h.has("distance=95") || h.has("distance=105")); shoot("place");
+        // No side in particular, and back.
+        click(814, 205); h.soon("any_side=yes"); shoot("anywhere"); click(814, 205); h.soon("any_side=no"); h.soon("side=135");
         click(816, 345); h.soon("yarn=yes"); nap(600); shoot("tawny");
         click(656, 42); nap(300); shoot("computer"); click(790, 152); h.soon("language=ru"); nap(300); shoot("russian"); click(718, 152); h.soon("language=en");
         // A shortcut: the letter alone gets Ctrl and Alt.

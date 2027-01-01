@@ -36,7 +36,7 @@ Right-click the owl's icon near the clock for:
 - **Start with Windows:** off unless you turn it on
 - **Language:** follows Windows, or pick English or Russian
 - **Settings:** all of this in one window with an owl to play with, plus any size from 40% to 200%, full frame rate even when the owl rests or sleeps, shortcuts for pausing and for a trick, and drawing with the graphics card
-- **Where the owl stands**, in the settings: on the arrow, or beside it so that you see what you point at. Drag the small owl around the circle to choose the side, and set the distance. The owl walks and flies around that space, and goes to the other side where the screen ends
+- **Where the owl stands**, in the settings: on the arrow, or beside it so that you see what you point at. Drag the small owl around the circle to choose the side, and set the distance. The owl walks and flies around that space, and goes to the other side where the screen ends. Switch the place off, and the owl only keeps its distance: it stays where it is, steps aside when the pointer comes too close and follows when it goes far away
 - **Free owl**, in the settings: it leaves the arrow alone and lives on your desktop. With nothing open it walks around, chases its ball of yarn and naps in a corner. Otherwise it sits on your windows or on the taskbar, stays off what you are working on and flies away when its window moves. Click it to play, stroke it, or call it over with a shortcut or from its menu
 - **Pause** and **Quit**
 
