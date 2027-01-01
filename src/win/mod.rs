@@ -9,6 +9,7 @@ mod icon;
 mod install;
 mod lang;
 mod layer;
+mod mischief;
 mod net;
 mod page;
 mod ring;
@@ -43,13 +44,13 @@ const HOST_CLASS: &str = "OwlCursorHost";
 const ROOMY: f32 = 1.0e6;
 
 mod id {
-    pub const PAUSE: usize = 1; pub const YARN: usize = 2; pub const HIDE_ARROW: usize = 3; pub const AUTOSTART: usize = 4; pub const QUIT: usize = 5; pub const FAST: usize = 6; pub const SETTINGS: usize = 7; pub const CARD: usize = 8; pub const SMOOTH: usize = 9; pub const CHECK: usize = 10; pub const UPDATE: usize = 11; pub const HOLIDAYS: usize = 12; pub const CHECK_NOW: usize = 13; pub const INSTALL: usize = 14; pub const FREE: usize = 16; pub const CALL: usize = 17; pub const LOOSE: usize = 18; pub const DEV: usize = 500;
+    pub const PAUSE: usize = 1; pub const YARN: usize = 2; pub const HIDE_ARROW: usize = 3; pub const AUTOSTART: usize = 4; pub const QUIT: usize = 5; pub const FAST: usize = 6; pub const SETTINGS: usize = 7; pub const CARD: usize = 8; pub const SMOOTH: usize = 9; pub const CHECK: usize = 10; pub const UPDATE: usize = 11; pub const HOLIDAYS: usize = 12; pub const CHECK_NOW: usize = 13; pub const INSTALL: usize = 14; pub const FREE: usize = 16; pub const CALL: usize = 17; pub const LOOSE: usize = 18; pub const BED: usize = 19; pub const MISCHIEF: usize = 30; pub const DEV: usize = 500;
     pub const THEME: usize = 100; pub const SIZE: usize = 200; pub const TRICK: usize = 300; pub const LANG: usize = 400;
 }
 
 /// What the raw mouse messages have told us since the last frame.
 #[derive(Default)]
-struct Heard { clicks: [u8; 3], wheel: f32, mouse: bool }
+struct Heard { clicks: [u8; 3], wheel: f32, mouse: bool, /** How far, as the mouse counts it. */ moved: (f32, f32) }
 
 struct Yarn { layer: Layer, x: f32, y: f32, vx: f32, vy: f32, rot: f32, placed: bool }
 impl Yarn { fn new(inst: HINSTANCE) -> Option<Yarn> { Layer::new(wide("OwlCursorLayer").as_ptr(), wide("Owl Cursor yarn").as_ptr(), inst).map(|layer| Yarn { layer, x: 0., y: 0., vx: 0., vy: 0., rot: 0., placed: false }) } }
@@ -63,7 +64,7 @@ struct App {
     last: Instant, next_look: Instant,
     last_input: u32, maybe_key: bool, last_key: Instant,
     card: card::Card, meter: card::Meter, hidden_since: Option<Instant>,
-    panel: Option<window::Panel>, page: Option<page::Page>, no_page: bool, /** Since when the introduction is due. */ welcome: Option<Instant>, install_failed: bool, dev: dev::Dev, keys_taken: [bool; 3],
+    panel: Option<window::Panel>, page: Option<page::Page>, no_page: bool, /** Since when the introduction is due. */ welcome: Option<Instant>, install_failed: bool, dev: dev::Dev, keys_taken: [bool; 4],
     away: bool, taskbar_created: u32, in_tick: bool, last_pointer: (f32, f32), /** What pushed the ball last. */ last_push: (f32, f32),
     /// The frame that is on the screen: who drew it, when, and what it shows.
     drawn: Option<(bool, Instant, Look)>,
@@ -114,7 +115,7 @@ pub fn main() {
             host, inst, set, paused: false, owl: Owl::new(std::process::id() ^ 0x5bd1e995), free: Default::default(), ring: Default::default(), layer, yarn: None, asks, last_failed: None,
             heard: Default::default(), held: [false; 3], last_raw_click: now,
             cursors: [(cur(IDC_ARROW), CursorKind::Arrow), (cur(IDC_HAND), CursorKind::Hand), (cur(IDC_IBEAM), CursorKind::Text), (cur(IDC_WAIT), CursorKind::Busy), (cur(IDC_APPSTARTING), CursorKind::Busy)],
-            cursor_gone: None, dpi: 0.0, menu: false, last: now, next_look: now, last_input: 0, maybe_key: false, last_key: now, card: card::Card::new(), meter: card::Meter::new(), hidden_since: None, panel: None, page: None, no_page: false, welcome: None, install_failed: false, dev: Default::default(), keys_taken: [false; 3], away: false,
+            cursor_gone: None, dpi: 0.0, menu: false, last: now, next_look: now, last_input: 0, maybe_key: false, last_key: now, card: card::Card::new(), meter: card::Meter::new(), hidden_since: None, panel: None, page: None, no_page: false, welcome: None, install_failed: false, dev: Default::default(), keys_taken: [false; 4], away: false,
             taskbar_created: RegisterWindowMessageW(wide("TaskbarCreated").as_ptr()), in_tick: false, last_pointer: (0., 0.), last_push: (0., 0.), drawn: None, news: None, updates, asked_where: now, asked: None, holiday: holiday::Holiday::new(), tangled_at: None, born: now,
         });
         APP = &mut *boxed;
@@ -155,7 +156,7 @@ pub fn main() {
         'run: loop {
             let a = &mut *APP;
             // A free owl that sits there has nothing to be quick for.
-            let free = a.free.roam.is_some(); let idle = if a.away || a.paused { 250 } else if a.set.smooth { 0 } else if a.owl.asleep() { if free { 100 } else { 60 } } else if a.owl.calm() && a.yarn_still() && (free || !a.set.fast) { if free { 50 } else { 33 } } else { 0 };
+            let free = a.free.roam.is_some(); let idle = if a.away || a.paused { 250 } else if a.set.smooth { 0 } else if !a.litter_still() { 0 } else if a.owl.asleep() { if free { 100 } else { 60 } } else if a.owl.calm() && a.yarn_still() && (free || !a.set.fast) { if free { 50 } else { 33 } } else { 0 };
             let moving = idle == 0;
             if moving != ANIMATING.swap(moving, Relaxed) && moving { pacer.thread().unpark(); }
             // A gaming mouse sends a thousand messages a second or more. Waking up for each costs more than drawing the
@@ -201,7 +202,8 @@ fn tick() {
 
 unsafe extern "system" fn layer_proc(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LRESULT {
     // Not passing WM_WINDOWPOSCHANGED on saves two more messages for every move.
-    match m { WM_WINDOWPOSCHANGED => 0, WM_NCHITTEST if app().is_some_and(|a| a.free.under_hand) => HTCLIENT as LRESULT, WM_NCHITTEST => HTTRANSPARENT as LRESULT, WM_MOUSEACTIVATE => MA_NOACTIVATE as LRESULT,
+    match m { WM_WINDOWPOSCHANGED => 0, WM_NCHITTEST if app().is_some_and(|a| a.free.under_hand || a.free.pranks.shielded.is_some()) => HTCLIENT as LRESULT, WM_NCHITTEST => HTTRANSPARENT as LRESULT, WM_MOUSEACTIVATE => MA_NOACTIVATE as LRESULT,
+        WM_LBUTTONUP | WM_RBUTTONUP if app().is_some_and(|a| a.free.pranks.shielded.is_some()) => 0, WM_SETCURSOR if app().is_some_and(|a| a.free.pranks.shielded.is_some()) => { SetCursor(LoadCursorW(null_mut(), IDC_ARROW)); 1 }
         WM_LBUTTONUP => { if let Some(a) = app() { a.poked(); } 0 } WM_RBUTTONUP => { if let Some(a) = app() { a.open_menu(); } 0 } WM_SETCURSOR => { SetCursor(LoadCursorW(null_mut(), IDC_HAND)); 1 } _ => DefWindowProcW(h, m, w, l) }
 }
 unsafe extern "system" fn host_proc(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LRESULT {
@@ -244,6 +246,7 @@ impl App {
     unsafe fn hear(&mut self, r: &RAWINPUT) {
         if r.header.dwType != RIM_TYPEMOUSE { return; }
         self.heard.mouse = true;
+        if r.data.mouse.usFlags & MOUSE_MOVE_ABSOLUTE == 0 { self.heard.moved.0 += r.data.mouse.lLastX as f32; self.heard.moved.1 += r.data.mouse.lLastY as f32; }
         let b = r.data.mouse.Anonymous.Anonymous;
         let f = b.usButtonFlags as u32;
         if f == 0 { return; }
@@ -271,7 +274,7 @@ impl App {
         let free = self.is_free(); if !free { self.end_roaming(); }
         let away = !seen || scout::FULL_SCREEN.load(Relaxed) || if free { !self.look_around() } else { self.cursor_gone.is_some_and(|t| now - t > Duration::from_millis(900)) };
         if self.paused || away {
-            self.away = away; self.drawn = None; self.owl.stop_party();
+            self.away = away; self.drawn = None; self.owl.stop_party(); self.end_mischief(); self.free.pranks.shield_down();
             self.layer.hide(); self.card.hide(); self.ring.hide(); self.interrupt_errand(false); if let Some(y) = &mut self.yarn { y.layer.hide(); }
             scout::HIDE_ARROW.store(false, Relaxed); self.heard = Default::default();
             // Out of sight for a while: give the graphics card back.
@@ -343,7 +346,7 @@ impl App {
         let input = if free { self.roam(now, dt, input, (pt.x, pt.y), &heard) } else { input };
         let input = self.plan_errand(now, dt, input);
         let dt = dt.as_secs_f32();
-        self.owl.update(dt, &input); self.move_sign();
+        self.owl.update(dt, &input); self.move_sign(); if free { self.follow_pranks(dt, k); } self.lower_shield();
         let push = if free { (self.owl.x, self.owl.y - 6.0 * k) } else { (px, py) }; if !free { self.last_push = self.last_pointer; }
         self.move_yarn(dt, k, push);
         self.last_pointer = (px, py); self.last_push = push;
@@ -416,14 +419,16 @@ impl App {
         let wa = mi.rcWork;
         let (x0, y0, x1, y1) = (wa.left as f32 + r, wa.top as f32 + r, wa.right as f32 - r, wa.bottom as f32 - r);
         if !b.placed { b.placed = true; b.x = (x0 + x1) * 0.5; b.y = y0 + (y1 - y0) * 0.62; b.vx = 260.0 * self.dpi; }
+        // The owl may have hold of it, and roll it along.
+        let led = self.free.pranks.ball; if let Some((x, y)) = led { b.rot -= ((x - b.x) + (y - b.y) * 0.3) / r; (b.x, b.y, b.vx, b.vy) = (x.clamp(x0, x1), y.clamp(y0, y1), 0.0, 0.0); }
         // Nudged by whatever the owl runs into it with. Check along the whole path so a fast flick can't jump past.
         let q = self.last_push; let (sx, sy) = (p.0 - q.0, p.1 - q.1);
         let len2 = sx * sx + sy * sy;
         let t = if len2 > 0.0 { (((b.x - q.0) * sx + (b.y - q.1) * sy) / len2).clamp(0.0, 1.0) } else { 1.0 };
         let (nx, ny) = (b.x - (q.0 + sx * t), b.y - (q.1 + sy * t));
         let d = nx.hypot(ny); let reach = r + 11.0 * k;
-        if d < reach && lights && b.vx.hypot(b.vy) < 60.0 * self.dpi && self.tangled_at.is_none_or(|t| t.elapsed() > Duration::from_secs(12)) && self.owl.tangle() { return; }
-        if d < reach {
+        if d < reach && lights && led.is_none() && b.vx.hypot(b.vy) < 60.0 * self.dpi && self.tangled_at.is_none_or(|t| t.elapsed() > Duration::from_secs(12)) && self.owl.tangle() { return; }
+        if d < reach && led.is_none() {
             let (nx, ny) = if d > 0.5 { (nx / d, ny / d) } else { (0.0, -1.0) };
             let push = ((sx * nx + sy * ny) / dt.max(0.004)).clamp(0.0, 3500.0 * self.dpi) * 0.85 + 60.0 * self.dpi;
             let along = b.vx * nx + b.vy * ny;
@@ -461,10 +466,11 @@ impl App {
         if let Some(n) = self.news.as_ref().filter(|n| n.stage != errand::Stage::Working && !n.home) { add(m, false, id::UPDATE, &(w.update_to)(&n.version.to_string(), n.failed)); AppendMenuW(m, MF_SEPARATOR, 0, null()); }
         if dev::on() { sub(m, self.dev_menu(), "Dev"); AppendMenuW(m, MF_SEPARATOR, 0, null()); }
         add(m, self.paused, id::PAUSE, w.pause);
-        if self.set.free { add(m, false, id::CALL, if self.free.called { w.let_go } else { w.come_here }); }
+        if self.set.free { add(m, false, id::CALL, if self.free.called { w.let_go } else { w.come_here }); add(m, false, id::BED, if self.free.in_bed { w.wake_up } else { w.to_bed }); }
         AppendMenuW(m, MF_SEPARATOR, 0, null());
         sub(m, colours, w.colour); sub(m, sizes, w.size); sub(m, tricks, w.trick);
         add(m, self.set.yarn, id::YARN, w.yarn);
+        if self.set.free { let levels = CreatePopupMenu(); for (i, t) in w.levels.iter().enumerate() { add(levels, i == self.set.mischief, id::MISCHIEF + i, t); } sub(m, levels, w.mischief); }
         add(m, self.set.fast, id::FAST, w.fast);
         add(m, self.set.hide_arrow, id::HIDE_ARROW, w.hide_arrow);
         add(m, settings::autostart(), id::AUTOSTART, w.autostart);
@@ -498,7 +504,8 @@ impl App {
             0 => return,
             id::PAUSE => { self.paused = !self.paused; if !self.paused { self.away = true; } }
             id::YARN => { self.set.yarn = !self.set.yarn; self.apply_toys(); }
-            id::FREE => { self.set.free = !self.set.free; self.free.called = false; } id::CALL => { self.call(); return; }
+            id::FREE => { self.set.free = !self.set.free; self.free.called = false; self.set_keys(); } id::CALL => { self.call(); return; } id::BED => { self.to_bed(); return; }
+            l if (id::MISCHIEF..id::MISCHIEF + 3).contains(&l) => { self.set.mischief = l - id::MISCHIEF; self.set_keys(); }
             id::HIDE_ARROW => self.set.hide_arrow = !self.set.hide_arrow, id::LOOSE => { self.set.loose = !self.set.loose; self.ring.show(); }
             id::AUTOSTART => settings::set_autostart(!settings::autostart()),
             id::FAST => self.set.fast = !self.set.fast, id::SMOOTH => self.set.smooth = !self.set.smooth,

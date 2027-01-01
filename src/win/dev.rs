@@ -4,7 +4,7 @@
 //! In here, and only then, OWL_CLOCK sets the clock and OWL_HURRY makes the free owl's rests shorter; the tests need
 //! that. Where updates come from, and the key they have to be signed with, cannot be changed by this either.
 use super::{app, id, wide, App};
-use owl::{calendar::Clock, update::Version, Hat};
+use owl::{calendar::Clock, mischief::PRANKS, update::Version, Hat};
 use std::{ptr::{null, null_mut}, sync::OnceLock, time::{Duration, Instant}};
 use windows_sys::Win32::Foundation::*;
 use windows_sys::Win32::Graphics::Gdi::*;
@@ -21,18 +21,19 @@ pub struct Dev { /** The introduction, once more. */ pub again: bool, /** An upd
 
 const CLOCKS: [(&str, &str); 6] = [("Midnight, in ten seconds", "12-31 23:59:49"), ("Coming back to the PC on January 1", "01-01 11:00:00"), ("December 20, noon", "12-20 12:00:00"), ("January 20, noon", "01-20 12:00:00"), ("June 21, noon", "06-21 12:00:00"), ("June 21, 2 at night", "06-21 02:00:00")];
 const HATS: [(&str, Option<Hat>); 4] = [("By the clock", None), ("None", Some(Hat::None)), ("Winter hat", Some(Hat::Winter)), ("Party hat", Some(Hat::Party))];
-const HOLD: usize = id::DEV; const AGAIN: usize = id::DEV + 1; const UPDATE: usize = id::DEV + 2; const REAL: usize = id::DEV + 3; const ASK: usize = id::DEV + 4; const CLOCK: usize = id::DEV + 10; const HAT: usize = id::DEV + 30;
+const HOLD: usize = id::DEV; const AGAIN: usize = id::DEV + 1; const UPDATE: usize = id::DEV + 2; const REAL: usize = id::DEV + 3; const ASK: usize = id::DEV + 4; const CLOCK: usize = id::DEV + 10; const HAT: usize = id::DEV + 30; const PRANK: usize = id::DEV + 40;
 
 impl App {
     /// The year that is nearest to being new.
     fn new_year(&self) -> u32 { let c = self.holiday.now(); if c.month > 6 { c.year + 1 } else { c.year } }
     pub unsafe fn dev_menu(&self) -> HMENU {
-        let (m, clocks, hats) = (CreatePopupMenu(), CreatePopupMenu(), CreatePopupMenu()); let add = |m: HMENU, on: bool, i: usize, s: &str| { AppendMenuW(m, MF_STRING | if on { MF_CHECKED } else { 0 }, i, wide(s).as_ptr()); }; let line = |m: HMENU| { AppendMenuW(m, MF_SEPARATOR, 0, null()); };
+        let (m, clocks, hats, pranks) = (CreatePopupMenu(), CreatePopupMenu(), CreatePopupMenu(), CreatePopupMenu()); let add = |m: HMENU, on: bool, i: usize, s: &str| { AppendMenuW(m, MF_STRING | if on { MF_CHECKED } else { 0 }, i, wide(s).as_ptr()); }; let line = |m: HMENU| { AppendMenuW(m, MF_SEPARATOR, 0, null()); };
         for (i, c) in CLOCKS.iter().enumerate() { add(clocks, false, CLOCK + i, c.0); }
         line(clocks); add(clocks, false, ASK, "Set it…"); add(clocks, self.holiday.pretend.is_none(), REAL, "The real time");
         for (i, h) in HATS.iter().enumerate() { add(hats, self.dev.hat == h.1, HAT + i, h.0); }
         add(m, self.owl.hold, HOLD, &format!("Hold up {}", self.new_year()));
-        AppendMenuW(m, MF_POPUP, clocks as usize, wide("Clock").as_ptr()); AppendMenuW(m, MF_POPUP, hats as usize, wide("Hat").as_ptr()); line(m);
+        AppendMenuW(m, MF_POPUP, clocks as usize, wide("Clock").as_ptr()); AppendMenuW(m, MF_POPUP, hats as usize, wide("Hat").as_ptr());
+        for (i, p) in PRANKS.iter().enumerate() { add(pranks, false, PRANK + i, &format!("{p:?}")); } if self.set.free { AppendMenuW(m, MF_POPUP, pranks as usize, wide("Prank").as_ptr()); } else { DestroyMenu(pranks); } line(m);
         add(m, false, AGAIN, "Introduce yourself again"); add(m, self.dev.update, UPDATE, "Pretend there is an update");
         m
     }
@@ -46,6 +47,7 @@ impl App {
             ASK => self.ask_for_the_time(),
             p if (CLOCK..CLOCK + CLOCKS.len()).contains(&p) => { let c = CLOCKS[p - CLOCK].1; let y = self.new_year() - c.starts_with("12-") as u32; self.set_clock(Clock::parse(&format!("{y}-{c}"))); }
             p if (HAT..HAT + HATS.len()).contains(&p) => self.dev.hat = HATS[p - HAT].1,
+            p if (PRANK..PRANK + PRANKS.len()).contains(&p) => if self.set.free { (self.free.called, self.free.in_bed) = (false, false); self.wish(PRANKS[p - PRANK]); },
             _ => {}
         }
         self.tell_page();

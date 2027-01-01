@@ -5,7 +5,7 @@ use windows_sys::Win32::Foundation::*;
 use windows_sys::Win32::Graphics::Gdi::*;
 use windows_sys::Win32::UI::WindowsAndMessaging::*;
 
-pub struct Layer { pub hwnd: HWND, dc: HDC, bmp: HBITMAP, bits: *mut u8, pub pix: Pixmap, shown: bool }
+pub struct Layer { pub hwnd: HWND, dc: HDC, bmp: HBITMAP, bits: *mut u8, pub pix: Pixmap, shown: bool, at: (i32, i32) }
 
 pub fn dib(w: i32, h: i32) -> (HBITMAP, *mut u8) {
     unsafe {
@@ -32,7 +32,7 @@ impl Layer {
             let ex = ex | WS_EX_LAYERED | WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE;
             let hwnd = CreateWindowExW(ex, class, title, WS_POPUP, 0, 0, 1, 1, null_mut(), null_mut(), inst, null_mut());
             if hwnd.is_null() { return None; }
-            Some(Layer { hwnd, dc: CreateCompatibleDC(null_mut()), bmp: null_mut(), bits: null_mut(), pix: Pixmap::new(1, 1)?, shown: false })
+            Some(Layer { hwnd, dc: CreateCompatibleDC(null_mut()), bmp: null_mut(), bits: null_mut(), pix: Pixmap::new(1, 1)?, shown: false, at: (0, 0) })
         }
     }
     /// Get a clear canvas of the wanted size.
@@ -48,7 +48,11 @@ impl Layer {
     /// Show the canvas. False if Windows would not take it.
     pub fn present(&mut self, x: i32, y: i32) -> bool { self.present_faintly(x, y, 255) }
     pub fn present_faintly(&mut self, x: i32, y: i32, solid: u8) -> bool {
-        copy_bgra(&self.pix, self.bits);
+        copy_bgra(&self.pix, self.bits); self.at = (x, y); self.fade(solid)
+    }
+    /// The same picture where it is, more or less solid.
+    pub fn fade(&mut self, solid: u8) -> bool {
+        let (x, y) = self.at;
         unsafe {
             let (dst, src) = (POINT { x, y }, POINT { x: 0, y: 0 });
             let size = SIZE { cx: self.pix.width() as i32, cy: self.pix.height() as i32 };
