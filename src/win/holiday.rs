@@ -1,18 +1,16 @@
 //! The holidays: looks at the PC's clock, and gives the owl its hat and its cues.
-use super::{scout, App};
+use super::{dev, scout, App};
 use owl::{calendar::*, Act, Hat};
-use std::{sync::atomic::Ordering::Relaxed, time::{Duration, Instant}};
+use std::{sync::atomic::Ordering::Relaxed, time::Instant};
 use windows_sys::Win32::System::SystemInformation::{GetLocalTime, GetTickCount};
 
-const PRETEND: bool = cfg!(feature = "pretend-holidays");
-pub struct Holiday { was: Option<Act>, /** Only for trying it out: this clock, set at that time. */ pretend: Option<(Clock, Instant)>, pub again: Option<Instant>, /** The owl has only just come onto the screen. */ pub fresh: bool }
+pub struct Holiday { was: Option<Act>, /** Only in dev mode: this clock, set at that time. */ pub pretend: Option<(Clock, Instant)>, /** The owl has only just come onto the screen. */ pub fresh: bool }
 impl Holiday {
     pub fn new() -> Holiday {
-        let say = if PRETEND { std::env::var("OWL_CLOCK").unwrap_or("2026-12-31 23:59:46".into()) } else { String::new() };
-        Holiday { was: None, pretend: Clock::parse(&say).map(|c| (c, Instant::now())), again: None, fresh: true }
+        Holiday { was: None, pretend: dev::var("OWL_CLOCK").and_then(|c| Clock::parse(&c)).map(|c| (c, Instant::now())), fresh: true }
     }
-    #[cfg(feature = "pretend-holidays")]
-    pub fn set_clock(&mut self, to: &str) { self.pretend = Clock::parse(to).map(|c| (c, Instant::now())); self.again = None; }
+    /// The hour of the day, for how lively the owl is.
+    pub fn hour(&self) -> f32 { if self.pretend.is_some() { (self.now().second / 3600.0) as f32 } else { scout::MINUTES.load(Relaxed) as f32 / 60.0 } }
     pub fn now(&self) -> Clock {
         if let Some((c, since)) = self.pretend { return c.later(since.elapsed().as_secs_f64()); }
         let t = unsafe { let mut t = std::mem::zeroed(); GetLocalTime(&mut t); t };
@@ -28,13 +26,14 @@ impl App {
     /// whatever falls into that time counts as missed.
     pub unsafe fn celebrate(&mut self) {
         let clock = self.holiday.now(); let was = self.holiday.was; let act = self.owl.act();
-        self.owl.hat = if self.set.holidays { clock.hat() } else { Hat::None };
+        // On demand, in dev mode: whatever the clock says, and nothing of it counts.
+        if self.owl.hold { self.owl.hat = Hat::Party; self.owl.snows = false; if act != Some(Act::Midnight) { let y = clock.year + (clock.month > 6) as u32; self.owl.midnight(y); } self.holiday.was = None; self.holiday.fresh = false; return; }
+        self.owl.hat = if let Some(h) = self.dev.hat { h } else if self.set.holidays { clock.hat() } else { Hat::None };
         self.owl.snows = self.set.holidays && clock.festive() && !scout::WATCHING.load(Relaxed);
         if !self.set.holidays { if act.is_some() { self.owl.stop_party(); } self.holiday.was = None; self.holiday.fresh = false; return; }
         // It counts as celebrated once there was somebody to see it. Watching the last seconds go by takes no hands.
         let here = GetTickCount().wrapping_sub(self.last_input) < 5 * 60 * 1000;
-        if (was == Some(Act::Midnight) && act.is_none() && here) || (act == Some(Act::Show) && was != act) { self.set.celebrated = clock.year; self.save(); if PRETEND && was == Some(Act::Midnight) { self.holiday.again = Some(Instant::now()); } }
-        if self.holiday.again.is_some_and(|t| t.elapsed() > Duration::from_secs(5)) { self.holiday.again = None; self.set.celebrated = 0; }
+        if (was == Some(Act::Midnight) && act.is_none() && here) || (act == Some(Act::Show) && was != act) { self.set.celebrated = clock.year; self.save(); }
         // Not over a video or a game; there will be time afterwards.
         if scout::WATCHING.load(Relaxed) { if act.is_some() { self.owl.stop_party(); } self.holiday.was = None; return; }
         match (clock.cue(self.set.celebrated), act) {

@@ -76,7 +76,9 @@ cargo build --release
 cargo test --release
 ```
 
-The desktop test moves the real mouse for half a minute. On Linux, `docs/make-demo.sh` renders the clip above.
+Start the owl with `--dev`, or with `OWL_DEV=1` set, and its menu gets a **Dev** part: hold up the new year, set the clock, try on the hats, see the introduction again or pretend that there is an update. None of it reaches your settings.
+
+The desktop test moves the real mouse for half a minute. The long ones need `--features long-tests`. On Linux, `docs/make-demo.sh` renders the clip above.
 
 ## Thanks
 

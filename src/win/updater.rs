@@ -19,11 +19,11 @@ pub enum Answer { Asking, Newest, Newer(Version), Silence }
 static NEWS: Mutex<Vec<Heard>> = Mutex::new(Vec::new());
 pub fn news() -> Vec<Heard> { std::mem::take(&mut *NEWS.lock().unwrap_or_else(|e| e.into_inner())) }
 
-// The tests bring a key and a server of their own. The program that people get cannot be talked into either.
+// The tests bring a key and a server of their own. The program that people get cannot be talked into either, in dev mode no more than out of it.
 fn key() -> String { #[cfg(feature = "test-updates")] if let Ok(k) = std::env::var("OWL_UPDATE_KEY") { return k; } KEY.into() }
 fn from() -> String { #[cfg(feature = "test-updates")] if let Ok(k) = std::env::var("OWL_UPDATE_FROM") { return k; } FROM.into() }
 /// Can this program be updated at all? Not without the owner's public key in it.
-pub fn possible() -> bool { cfg!(feature = "pretend-update") || has_key(&key()) }
+pub fn possible() -> bool { has_key(&key()) }
 
 /// Started by the version before this one: wait until that one is gone. True if so.
 pub fn wait_for_the_old_one() -> bool {
@@ -36,7 +36,6 @@ pub fn now() -> u64 { SystemTime::now().duration_since(SystemTime::UNIX_EPOCH).m
 pub fn run(host: isize, asks: Receiver<Tell>, mut wanted: bool, mut last: u64) {
     let say = |h: Heard| { NEWS.lock().unwrap_or_else(|e| e.into_inner()).push(h); unsafe { PostMessageW(host as HWND, WM_NEWS, 0, 0); } };
     let exe = std::env::current_exe().ok(); let mut clean = false; let mut first = true;
-    if cfg!(feature = "pretend-update") { pretend(asks, say); return; }
     loop {
         if !clean { clean = exe.as_deref().is_none_or(tidy); }
         if last > now() { last = 0; } // the clock was set back
@@ -72,15 +71,3 @@ fn install(v: Version) -> Option<()> {
     if start(&exe).is_none() { undo(&exe); return None; } Some(())
 }
 fn start(exe: &std::path::Path) -> Option<()> { std::process::Command::new(exe).args([AFTER, &std::process::id().to_string()]).spawn().ok().map(|_| ()) }
-
-/// For trying out the sign and the envelope: there is always an update, the first attempt fails, and the second one
-/// only starts this same program again.
-fn pretend(asks: Receiver<Tell>, say: impl Fn(Heard)) {
-    let c = Version::current(); let next = Version(c.0, c.1 + 1, 0); let mut tries = 0;
-    let first = Duration::from_secs(if std::env::args().any(|a| a == AFTER) { 1 << 30 } else { 6 });
-    match asks.recv_timeout(first) { Err(RecvTimeoutError::Timeout) => say(Heard::Found(next)), _ => {} }
-    while let Ok(t) = asks.recv() { if let Tell::Install(_) = t {
-        std::thread::sleep(Duration::from_millis(2500)); tries += 1;
-        let ok = tries > 1 && std::env::current_exe().ok().and_then(|e| start(&e)).is_some(); say(if ok { Heard::Installed } else { Heard::Failed });
-    } }
-}

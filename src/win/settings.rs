@@ -1,5 +1,5 @@
 //! Choices from the tray menu and the settings window, kept in %APPDATA%\OwlCursor\settings.txt, and the optional autostart entry.
-use super::lang::CHOICES;
+use super::{dev, lang::CHOICES};
 use owl::{update::Version, Theme};
 use std::path::{Path, PathBuf};
 use windows_sys::Win32::System::Registry::*;
@@ -15,13 +15,16 @@ pub struct Settings { pub theme: usize, pub scale: f32, pub hide_arrow: bool, pu
     /// When the updater last had an answer (seconds since 1970), what it found, and which version's sign has stood.
     pub check_updates: bool, pub update_checked: u64, pub update_found: Option<Version>, pub update_shown: Option<Version>, pub update_letter: u64,
     /** Has the choice between installing and just running been made, and has the sign "I live here!" stood? */ pub settled: bool, pub shown_home: bool,
-    pub holidays: bool, /** The settings as ordinary Windows controls, for a PC whose web view makes trouble. Only in the file. */ pub plain: bool, /** The last year whose beginning was celebrated. */ pub celebrated: u32 }
-const PRETEND: bool = cfg!(feature = "pretend-holidays"); // a party that was only tried out must not count
+    pub holidays: bool, /** The settings as ordinary Windows controls, for a PC whose web view makes trouble. Only in the file. */ pub plain: bool, /** The last year whose beginning was celebrated. */ pub celebrated: u32,
+    /** Not in the file, see `dev`. */ pub kept: Option<Kept>, pub kept_year: Option<u32> }
+/// What dev mode plays with. The file goes on saying what was true before.
+#[derive(Clone, Copy)]
+pub struct Kept { settled: bool, shown_home: bool, update_checked: u64, update_found: Option<Version>, update_shown: Option<Version>, update_letter: u64 }
 const KEYS: [&str; 3] = ["pause_shortcut", "trick_shortcut", "call_shortcut"];
 fn path() -> Option<PathBuf> { Some(PathBuf::from(std::env::var_os("APPDATA")?).join("OwlCursor").join("settings.txt")) }
 impl Settings {
     pub fn load() -> Settings {
-        let mut s = Settings { theme: 0, scale: SIZES[1].1, hide_arrow: false, yarn: false, free: false, distance: 0, side: 315, greeted: false, lang: 0, fast: false, smooth: false, card: false, keys: [0; 3], check_updates: true, update_checked: 0, update_found: None, update_shown: None, update_letter: 0, holidays: true, settled: false, shown_home: false, plain: false, celebrated: 0 };
+        let mut s = Settings { theme: 0, scale: SIZES[1].1, hide_arrow: false, yarn: false, free: false, distance: 0, side: 315, greeted: false, lang: 0, fast: false, smooth: false, card: false, keys: [0; 3], check_updates: true, update_checked: 0, update_found: None, update_shown: None, update_letter: 0, holidays: true, settled: false, shown_home: false, plain: false, celebrated: 0, kept: None, kept_year: None };
         let text = path().and_then(|p| std::fs::read_to_string(p).ok()).unwrap_or_default();
         for (k, v) in text.lines().filter_map(|l| l.split_once('=')) {
             let (k, v) = (k.trim(), v.trim());
@@ -31,23 +34,27 @@ impl Settings {
                 "size" => if let Some(n) = SIZES.iter().find(|t| t.0.eq_ignore_ascii_case(v)).map(|t| t.1).or(v.trim_end_matches('%').parse::<f32>().ok().map(|p| p / 100.0)) { if n.is_finite() { s.scale = n.clamp(0.4, 2.0); } },
                 "high_performance" => s.fast = v == "yes", "full_rate_at_rest" => s.smooth = v == "yes", "graphics_card" => s.card = v == "yes",
                 "check_for_updates" => s.check_updates = v != "no", "update_checked" => s.update_checked = v.parse().unwrap_or(0), "update_found" => s.update_found = Version::parse(v), "update_shown" => s.update_shown = Version::parse(v), "update_letter" => s.update_letter = v.parse().unwrap_or(0),
-                "settled" => s.settled = v == "yes", "shown_home" => s.shown_home = v == "yes", "plain_settings" => s.plain = v == "yes", "holidays" => s.holidays = v != "no", "celebrated" => s.celebrated = if PRETEND { 0 } else { v.parse().unwrap_or(0) },
+                "settled" => s.settled = v == "yes", "shown_home" => s.shown_home = v == "yes", "plain_settings" => s.plain = v == "yes", "holidays" => s.holidays = v != "no", "celebrated" => s.celebrated = v.parse().unwrap_or(0),
                 k if KEYS.contains(&k) => s.keys[KEYS.iter().position(|n| *n == k).unwrap()] = v.parse().unwrap_or(0),
                 "language" => s.lang = CHOICES.iter().position(|c| c.0 == v).unwrap_or(0),
                 "hide_arrow" => s.hide_arrow = v == "yes", "yarn" => s.yarn = v == "yes", "free_owl" => s.free = v == "yes", "distance" => s.distance = v.parse().unwrap_or(0).min(FARTHEST), "side" => s.side = v.parse().unwrap_or(315) % 360, "greeted" => s.greeted = v == "yes",
                 _ => {}
             }
         }
-        // What a pretended update left behind is no news, neither to the next try nor to the real thing.
-        if cfg!(feature = "pretend-update") { (s.update_found, s.update_shown, s.update_letter) = (None, None, 0); }
+        if dev::var("OWL_CLOCK").is_some() { s.keep_year(true); }
         s
     }
+    fn facts(&self) -> Kept { Kept { settled: self.settled, shown_home: self.shown_home, update_checked: self.update_checked, update_found: self.update_found, update_shown: self.update_shown, update_letter: self.update_letter } }
+    /// From now on, whatever becomes of these is only played.
+    pub fn keep(&mut self) { if self.kept.is_none() { self.kept = Some(self.facts()); } }
+    /// The same for the year that was celebrated, while the clock is not the real one.
+    pub fn keep_year(&mut self, pretend: bool) { if pretend { self.kept_year.get_or_insert(self.celebrated); self.celebrated = 0; } else if let Some(y) = self.kept_year.take() { self.celebrated = y; } }
     pub fn text(&self) -> String {
         let yn = |b| if b { "yes" } else { "no" };
         let size = SIZES.iter().find(|t| (t.1 - self.scale).abs() < 0.004).map_or(format!("{:.0}%", self.scale * 100.0), |t| t.0.into());
-        let real = !cfg!(feature = "pretend-update"); let ver = |v: Option<Version>| v.map_or(String::new(), |v| v.to_string());
+        let k = self.kept.unwrap_or(self.facts()); let ver = |v: Option<Version>| v.map_or(String::new(), |v| v.to_string());
         format!("colour={}\r\nsize={}\r\nhide_arrow={}\r\nyarn={}\r\nfree_owl={}\r\ndistance={}\r\nside={}\r\ngreeted={}\r\nlanguage={}\r\nhigh_performance={}\r\nfull_rate_at_rest={}\r\ngraphics_card={}\r\n{}={}\r\n{}={}\r\n{}={}\r\ncheck_for_updates={}\r\nupdate_checked={}\r\nupdate_found={}\r\nupdate_shown={}\r\nupdate_letter={}\r\nholidays={}\r\ncelebrated={}\r\nsettled={}\r\nshown_home={}\r\n{}",
-            THEMES[self.theme].0, size, yn(self.hide_arrow), yn(self.yarn), yn(self.free), self.distance, self.side, yn(self.greeted), CHOICES[self.lang].0, yn(self.fast), yn(self.smooth), yn(self.card), KEYS[0], self.keys[0], KEYS[1], self.keys[1], KEYS[2], self.keys[2], yn(self.check_updates), self.update_checked, ver(self.update_found.filter(|_| real)), ver(self.update_shown.filter(|_| real)), if real { self.update_letter } else { 0 }, yn(self.holidays), if PRETEND { 0 } else { self.celebrated }, yn(self.settled), yn(self.shown_home), if self.plain { "plain_settings=yes\r\n" } else { "" })
+            THEMES[self.theme].0, size, yn(self.hide_arrow), yn(self.yarn), yn(self.free), self.distance, self.side, yn(self.greeted), CHOICES[self.lang].0, yn(self.fast), yn(self.smooth), yn(self.card), KEYS[0], self.keys[0], KEYS[1], self.keys[1], KEYS[2], self.keys[2], yn(self.check_updates), k.update_checked, ver(k.update_found), ver(k.update_shown), k.update_letter, yn(self.holidays), self.kept_year.unwrap_or(self.celebrated), yn(k.settled), yn(k.shown_home), if self.plain { "plain_settings=yes\r\n" } else { "" })
     }
 }
 pub fn write(text: &str) {

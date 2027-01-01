@@ -297,3 +297,23 @@ fn as_quick_over_its_own_menu() {
     });
     quit(&mut owl); let _ = std::fs::remove_dir_all(&appdata); assert!(good, "slower over its own menu");
 }
+
+/// Dev mode plays what is asked for, and the settings file hears nothing of it. An ordinary owl knows no such thing.
+#[test]
+fn dev_mode_plays_and_forgets() {
+    let _desk = DESK.lock().unwrap_or_else(|e| e.into_inner()); unsafe { SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2); }
+    let appdata = std::env::temp_dir().join(format!("owl dev {}", std::process::id())); let d = appdata.join("OwlCursor"); std::fs::create_dir_all(&d).unwrap(); let file = d.join("settings.txt"); let shots = PathBuf::from(std::env::var_os("OWL_SHOTS").unwrap_or("target/shots".into())); let _ = std::fs::create_dir_all(&shots); let facts = ["celebrated=2099", "settled=yes", "shown_home=yes", "update_found=", "update_shown=", "update_letter=0"];
+    let width = || { let r = layer_at(); r.2 - r.0 }; let pick = |i: usize| unsafe { PostMessageW(find("OwlCursorHost"), WM_COMMAND, i, 0); }; let wait = |ms: u64| for n in 0..ms / 30 { go(500 + (n / 8 % 2) as i32 * 2, 400); nap(30); };
+    for dev in [false, true] {
+        std::fs::write(&file, format!("greeted=yes\nlanguage=en\nplain_settings=yes\ncheck_for_updates=no\n{}\n", facts.join("\n"))).unwrap(); go(500, 400);
+        // Without dev mode this is a clock that nobody looks at, and with it, it is summer.
+        let mut owl = Running(Command::new(exe()).env("APPDATA", &appdata).env("OWL_DEV", if dev { "1" } else { "0" }).env("OWL_CLOCK", if dev { "2026-06-21 12:00:00" } else { "2026-12-31 23:59:57" }).spawn().unwrap());
+        wait_for("the owl's window", 8000, || shown("OwlCursorLayer")); wait(1500);
+        if !dev { let usual = width(); pick(500); wait(6000); assert!(width() <= usual + 2 && !shown("OwlCursorSign"), "an ordinary owl plays along"); quit(&mut owl); continue; }
+        let usual = width(); pick(500); wait(1500); let party = width(); println!("{usual} wide, {party} while it holds up the year"); shoot(&shots, "14-dev"); assert!(party > usual * 3 / 2); wait(9000); assert!(width() == party, "it does not hold on"); pick(500); wait(6000); assert!(width() == usual);
+        pick(502); let mut n = 0; while !shown("OwlCursorSign") { wait(300); n += 1; assert!(n < 60, "no sign"); } wait(2500); pick(502); wait(300); assert!(!shown("OwlCursorSign"));
+        pick(501); wait(3000); assert!(shown("OwlCursorSettings"), "no introduction"); pick(510); wait(12000); assert!(width() > usual * 3 / 2, "no midnight"); pick(202); wait(700);
+        let text = std::fs::read_to_string(&file).unwrap(); quit(&mut owl); assert!(text.contains("size=Large"), "{text}"); for f in facts { assert!(text.lines().any(|l| l == f), "{f} is no longer there: {text}"); }
+    }
+    let _ = std::fs::remove_dir_all(&appdata);
+}

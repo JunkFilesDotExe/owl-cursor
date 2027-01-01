@@ -1,6 +1,7 @@
 //! The Windows side: reads the pointer, moves a see-through window around, and owns the tray icon.
 mod arrow;
 mod card;
+mod dev;
 mod errand;
 mod free;
 mod holiday;
@@ -36,15 +37,13 @@ pub fn wide(s: &str) -> Vec<u16> { s.encode_utf16().chain(Some(0)).collect() }
 
 const WM_TRAY: u32 = WM_APP + 1;
 const WM_FRAME: u32 = WM_APP + 4; // the screen has moved on while a menu has the message loop
+const WM_PRETENDED: u32 = WM_APP + 6; // an update that does not exist has been put in, see dev.rs
 const WM_HELLO: u32 = WM_APP + 2; // a second copy was started: open the settings
 const HOST_CLASS: &str = "OwlCursorHost";
 const ROOMY: f32 = 1.0e6;
-/// To try the holidays at any time: what the menu calls them, and what the clock says then.
-#[cfg(feature = "pretend-holidays")]
-const SCENES: [(&str, &str); 4] = [("Play midnight", "2026-12-31 23:59:48"), ("Play coming back later", "2027-01-01 11:00:00"), ("Winter hat (December 15 to 30)", "2026-12-20 12:00:00"), ("After the holidays", "2027-01-20 12:00:00")];
 
 mod id {
-    pub const PAUSE: usize = 1; pub const YARN: usize = 2; pub const HIDE_ARROW: usize = 3; pub const AUTOSTART: usize = 4; pub const QUIT: usize = 5; pub const FAST: usize = 6; pub const SETTINGS: usize = 7; pub const CARD: usize = 8; pub const SMOOTH: usize = 9; pub const CHECK: usize = 10; pub const UPDATE: usize = 11; pub const HOLIDAYS: usize = 12; pub const CHECK_NOW: usize = 13; pub const INSTALL: usize = 14; pub const FREE: usize = 16; pub const CALL: usize = 17; #[cfg(feature = "try-out")] pub const AGAIN: usize = 15; #[cfg(feature = "pretend-holidays")] pub const SCENE: usize = 500;
+    pub const PAUSE: usize = 1; pub const YARN: usize = 2; pub const HIDE_ARROW: usize = 3; pub const AUTOSTART: usize = 4; pub const QUIT: usize = 5; pub const FAST: usize = 6; pub const SETTINGS: usize = 7; pub const CARD: usize = 8; pub const SMOOTH: usize = 9; pub const CHECK: usize = 10; pub const UPDATE: usize = 11; pub const HOLIDAYS: usize = 12; pub const CHECK_NOW: usize = 13; pub const INSTALL: usize = 14; pub const FREE: usize = 16; pub const CALL: usize = 17; pub const DEV: usize = 500;
     pub const THEME: usize = 100; pub const SIZE: usize = 200; pub const TRICK: usize = 300; pub const LANG: usize = 400;
 }
 
@@ -64,7 +63,7 @@ struct App {
     last: Instant, next_look: Instant,
     last_input: u32, maybe_key: bool, last_key: Instant,
     card: card::Card, meter: card::Meter, hidden_since: Option<Instant>,
-    panel: Option<window::Panel>, page: Option<page::Page>, no_page: bool, /** Since when the introduction is due. */ welcome: Option<Instant>, install_failed: bool, #[cfg(feature = "try-out")] again: bool, keys_taken: [bool; 3],
+    panel: Option<window::Panel>, page: Option<page::Page>, no_page: bool, /** Since when the introduction is due. */ welcome: Option<Instant>, install_failed: bool, dev: dev::Dev, keys_taken: [bool; 3],
     away: bool, taskbar_created: u32, in_tick: bool, last_pointer: (f32, f32), /** What pushed the ball last. */ last_push: (f32, f32),
     /// The frame that is on the screen: who drew it, when, and what it shows.
     drawn: Option<(bool, Instant, Look)>,
@@ -115,7 +114,7 @@ pub fn main() {
             host, inst, set, paused: false, owl: Owl::new(std::process::id() ^ 0x5bd1e995), free: Default::default(), ring: Default::default(), layer, yarn: None, asks, last_failed: None,
             heard: Default::default(), held: [false; 3], last_raw_click: now,
             cursors: [(cur(IDC_ARROW), CursorKind::Arrow), (cur(IDC_HAND), CursorKind::Hand), (cur(IDC_IBEAM), CursorKind::Text), (cur(IDC_WAIT), CursorKind::Busy), (cur(IDC_APPSTARTING), CursorKind::Busy)],
-            cursor_gone: None, dpi: 0.0, menu: false, last: now, next_look: now, last_input: 0, maybe_key: false, last_key: now, card: card::Card::new(), meter: card::Meter::new(), hidden_since: None, panel: None, page: None, no_page: false, welcome: None, install_failed: false, #[cfg(feature = "try-out")] again: false, keys_taken: [false; 3], away: false,
+            cursor_gone: None, dpi: 0.0, menu: false, last: now, next_look: now, last_input: 0, maybe_key: false, last_key: now, card: card::Card::new(), meter: card::Meter::new(), hidden_since: None, panel: None, page: None, no_page: false, welcome: None, install_failed: false, dev: Default::default(), keys_taken: [false; 3], away: false,
             taskbar_created: RegisterWindowMessageW(wide("TaskbarCreated").as_ptr()), in_tick: false, last_pointer: (0., 0.), last_push: (0., 0.), drawn: None, news: None, updates, asked_where: now, asked: None, holiday: holiday::Holiday::new(), tangled_at: None, born: now,
         });
         APP = &mut *boxed;
@@ -169,6 +168,7 @@ pub fn main() {
             while n < 500 && PeekMessageW(&mut msg, null_mut(), 0, 0, PM_REMOVE) != 0 {
                 if msg.message == WM_QUIT { break 'run; }
                 if app().and_then(|a| a.panel.as_ref()).is_some_and(|p| IsDialogMessageW(p.hwnd, &msg) != 0) { n += 1; continue; } // Tab, Esc
+                if app().is_some_and(|a| a.for_the_dialog(&msg)) { n += 1; continue; }
                 TranslateMessage(&msg); DispatchMessageW(&msg); n += 1;
             }
             // While moving, only the screen's beat (or its absence) draws; a fast mouse sends far more messages than that.
@@ -213,9 +213,9 @@ unsafe extern "system" fn host_proc(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LR
         WM_TIMER => if a.last.elapsed() > Duration::from_millis(25) { tick(); },
         WM_TRAY => if matches!(l as u32, WM_RBUTTONUP | WM_LBUTTONUP | WM_CONTEXTMENU) { a.open_menu(); },
         WM_HELLO => { a.paused = false; a.owl.play(owl::Trick::Hoot); a.open_panel(); }
-        updater::WM_NEWS => a.hear_news(),
+        updater::WM_NEWS => a.hear_news(), WM_PRETENDED => a.pretended(),
         WM_DISPLAYCHANGE => a.replant(),
-        WM_HOTKEY => a.key_pressed(w),
+        WM_HOTKEY => a.key_pressed(w), WM_COMMAND if dev::on() => a.chosen(w & 0xFFFF),
         WM_ENDSESSION => if w != 0 { arrow::restore_if_hidden(); },
         WM_CLOSE => { EndMenu(); PostQuitMessage(0); } // an open menu would hold on to the program
         m if m == a.taskbar_created => a.tray(NIM_ADD, None), // Explorer restarted
@@ -335,7 +335,7 @@ impl App {
         let input = Input {
             x: px, y: py, unit: k, left: self.held[0], right: self.held[1], middle: self.held[2], clicks: heard.clicks, wheel: heard.wheel,
             cursor: kind, menu: self.menu, glued: hidden, room_top, room_right, room_left, room_bottom, zone, side: (self.set.side as f32).to_radians(),
-            keys, caret: scout::caret(), hour: scout::MINUTES.load(Relaxed) as f32 / 60.0, second: (self.holiday.now().second % 60.0) as f32, ..Default::default()
+            keys, caret: scout::caret(), hour: self.holiday.hour(), second: (self.holiday.now().second % 60.0) as f32, ..Default::default()
         };
         if self.news.as_ref().is_some_and(|n| matches!(n.stage, errand::Stage::Waiting(_))) && now - self.asked_where > Duration::from_secs(1) { self.asked_where = now; let _ = self.asks.send(Ask::Where); }
         self.introduce(); self.celebrate();
@@ -458,8 +458,7 @@ impl App {
         for (i, t) in TRICKS.iter().enumerate() { add(tricks, false, id::TRICK + i, l.trick(t.1, t.0)); }
         for (i, t) in [w.automatic, "English", "Русский"].iter().enumerate() { add(langs, i == self.set.lang, id::LANG + i, t); }
         if let Some(n) = self.news.as_ref().filter(|n| n.stage != errand::Stage::Working && !n.home) { add(m, false, id::UPDATE, &(w.update_to)(&n.version.to_string(), n.failed)); AppendMenuW(m, MF_SEPARATOR, 0, null()); }
-        #[cfg(feature = "pretend-holidays")] { for (i, s) in SCENES.iter().enumerate() { add(m, false, id::SCENE + i, s.0); } AppendMenuW(m, MF_SEPARATOR, 0, null()); }
-        #[cfg(feature = "try-out")] { add(m, false, id::AGAIN, w.again); AppendMenuW(m, MF_SEPARATOR, 0, null()); }
+        if dev::on() { sub(m, self.dev_menu(), "Dev"); AppendMenuW(m, MF_SEPARATOR, 0, null()); }
         add(m, self.paused, id::PAUSE, w.pause);
         if self.set.free { add(m, false, id::CALL, if self.free.called { w.let_go } else { w.come_here }); }
         AppendMenuW(m, MF_SEPARATOR, 0, null());
@@ -503,13 +502,10 @@ impl App {
             id::AUTOSTART => settings::set_autostart(!settings::autostart()),
             id::FAST => self.set.fast = !self.set.fast, id::SMOOTH => self.set.smooth = !self.set.smooth,
             id::HOLIDAYS => self.set.holidays = !self.set.holidays,
-            #[cfg(feature = "pretend-holidays")]
-            s if (id::SCENE..id::SCENE + SCENES.len()).contains(&s) => { self.owl.stop_party(); self.set.celebrated = 0; self.holiday.set_clock(SCENES[s - id::SCENE].1); return; }
+            p if (id::DEV..id::DEV + 100).contains(&p) => { self.dev_chosen(p); return; }
             id::CARD => { self.set.card = !self.set.card; self.card.stop(); }
             id::SETTINGS => { self.open_panel(); return; }
             id::UPDATE => { self.install_update(); return; }
-            #[cfg(feature = "try-out")]
-            id::AGAIN => { (self.set.settled, self.set.shown_home, self.again) = (false, false, true); self.hide_sign(); self.news = None; self.welcome = Some(Instant::now()); }
             id::INSTALL => { self.install(); return; }
             id::CHECK_NOW => { self.asked = Some(updater::Answer::Asking); let _ = self.updates.send(updater::Tell::Now); self.show_answer(); return; }
             id::CHECK => { self.set.check_updates = !self.set.check_updates; let _ = self.updates.send(updater::Tell::Check(self.set.check_updates)); if !self.set.check_updates && self.news.as_ref().is_some_and(|n| n.stage != errand::Stage::Working && !n.home) { self.news = None; self.owl.mail = false; self.set.update_found = None; } }

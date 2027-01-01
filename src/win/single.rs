@@ -1,6 +1,6 @@
 //! Only one owl at a time. A newer one takes the place of an older one that is still running; otherwise the one that
-//! runs stays, and opens its settings.
-use super::{settings, wide, HOST_CLASS};
+//! runs stays, and opens its settings. One in dev mode always gets its way.
+use super::{dev, settings, wide, HOST_CLASS};
 use owl::update::Version;
 use std::time::{Duration, Instant};
 use windows_sys::Win32::Foundation::*;
@@ -22,7 +22,7 @@ pub fn start(updated: bool) -> Start {
             if old.as_ref().is_none_or(|o| o.0 != pid) {
                 let exe = program(pid); let theirs = exe.as_deref().and_then(version); // cannot tell: from before versions mattered
                 // The same way out as Quit in its menu: the arrow comes back and the settings are kept.
-                if updated || theirs.is_some_and(|v| v >= Version::current()) || unsafe { PostMessageW(other, WM_CLOSE, 0, 0) } == 0 { return Start::Another(other); }
+                if updated || theirs.is_some_and(|v| v >= Version::current()) && !dev::on() || unsafe { PostMessageW(other, WM_CLOSE, 0, 0) } == 0 { return Start::Another(other); }
                 old = Some((pid, exe));
             }
         }
