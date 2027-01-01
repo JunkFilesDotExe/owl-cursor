@@ -299,6 +299,12 @@ impl Canvas<'_> {
     pub fn sign(&mut self, w: f32, h: f32, stick: (f32, f32), lit: bool) { SCRATCH.with(|s| self.pen(&mut s.borrow_mut().ink).sign(w, h, stick, lit)); }
     /// The string of lights as a ball; `beat` says which bulbs are lit.
     pub fn lights(&mut self, r: f32, rot: f32, beat: u32) { SCRATCH.with(|s| festive::ball_of_lights(&mut self.pen(&mut s.borrow_mut().ink), r, rot, beat)); }
+    /// A feather that came off it, lying around the origin.
+    pub fn feather(&mut self, rot: f32, theme: Theme) { SCRATCH.with(|s| self.pen(&mut s.borrow_mut().ink).feather((0.0, 0.0), rot, 1.0, &theme.paints())); }
+    /// Where it stood with mud on its feet: two toes forward and two back. `rot`: which way it went, 0 being up.
+    pub fn footprint(&mut self, rot: f32) { SCRATCH.with(|s| self.pen(&mut s.borrow_mut().ink).footprint(rot)); }
+    /// A piece of yarn along these points.
+    pub fn thread(&mut self, pts: &[(f32, f32)], lights: bool) { SCRATCH.with(|s| { let mut s = s.borrow_mut(); let mut p = self.pen(&mut s.ink); p.line(pts, 4.6, 0xffffff); p.line(pts, 2.5, if lights { 0x2f7d4f } else { 0xf4b62c }); }); }
     pub fn yarn(&mut self, r: f32, rot: f32) { SCRATCH.with(|s| self.pen(&mut s.borrow_mut().ink).yarn(r, rot)); }
 }
 
@@ -349,6 +355,18 @@ impl Pen<'_> {
         self.fill(&board(RIM), rim); self.fill(&board(0.0), wood);
         // Two nails.
         for s in [-1.0, 1.0] { self.dot((s * (w * 0.5 - 5.0), -5.0), 1.1, if lit { 0xffd9c2 } else { 0xb98d55 }); }
+    }
+    fn feather(&mut self, (x, y): P2, rot: f32, g: f32, p: &Paints) {
+        let (s, c) = rot.sin_cos(); let tr = |q: P2| (x + (q.0 * c - q.1 * s) * g, y + (q.0 * s + q.1 * c) * g);
+        let vane: Vec<P2> = (0..24).map(|i| { let a = i as f32 / 24.0 * std::f32::consts::TAU; let t = a.cos(); tr((t * 9.0, a.sin() * (3.4 - 1.4 * t) + 1.6 * t * t)) }).collect();
+        let quill = [tr((-12.5, 2.6)), tr((5.0, 0.6))]; self.line(&quill, 5.0 * g, p.outline);
+        let mut ring = vane.clone(); ring.push(vane[0]); ring.push(vane[1]);
+        self.line(&ring, 4.6 * g, p.outline); self.fill(&vane, p.wing2); self.line(&quill, 1.1 * g, p.marks);
+    }
+    fn footprint(&mut self, rot: f32) {
+        let (s, c) = rot.sin_cos(); let tr = |x: f32, y: f32| (x * c + y * s, y * c - x * s);
+        for (x, y) in [(-4.6, 6.2), (1.6, 7.8), (5.4, -3.4), (-3.4, -5.6)] { self.line(&[tr(0.0, 0.0), tr(x, y)], 3.3, 0x6b4a2f); self.dot(tr(x, y), 2.1, 0x6b4a2f); }
+        self.dot((0.0, 0.0), 3.1, 0x5a3d26); self.dot(tr(7.6, 5.4), 1.0, 0x6b4a2f);
     }
     fn yarn(&mut self, r: f32, rot: f32) {
         self.dot((0., 0.), r + 2.2, 0xffffff); self.dot((0., 0.), r, 0xf4b62c);
@@ -716,18 +734,7 @@ fn draw(room: &mut Room, cv: &mut Pen, x: &[f32; N], theme: Theme, bits: &[Parti
                 cv.fill(&blob(2.4), p.outline); cv.fill(&blob(0.0), 0x6e6258);
                 cv.line(&[tr((-3.0, 0.6), g), tr((0.4, 1.6), g)], 1.5 * g, 0xe9e2d6); cv.line(&[tr((0.8, -1.4), g), tr((3.4, -0.4), g)], 1.5 * g, 0xe9e2d6);
             }
-            Bit::Feather => {
-                let vane: Vec<P2> = (0..24).map(|i| {
-                    let a = i as f32 / 24.0 * std::f32::consts::TAU; let t = a.cos();
-                    tr((t * 9.0, a.sin() * (3.4 - 1.4 * t) + 1.6 * t * t), g)
-                }).collect();
-                let quill = [tr((-12.5, 2.6), g), tr((5.0, 0.6), g)];
-                cv.line(&quill, 5.0 * g, p.outline);
-                let mut ring = vane.clone(); ring.push(vane[0]); ring.push(vane[1]);
-                cv.line(&ring, 4.6 * g, p.outline);
-                cv.fill(&vane, p.wing2);
-                cv.line(&quill, 1.1 * g, p.marks);
-            }
+            Bit::Feather => cv.feather((b.x, b.y), b.rot, g, &p),
         }
     }
 }
