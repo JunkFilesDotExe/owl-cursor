@@ -32,8 +32,10 @@ function build() {
   const looks = h("div.page", {},
     h("div.card", {}, colours, h("div.size", {}, h("header", {}, h("b", {}, W.size), h("output")), size)),
     h("div.card", {}, toggle("holidays", W.holidays, W.holidays_note)));
+  const level = h("input#level", { type: "range", min: 0, max: 2, step: 1, ariaLabel: W.mischief, oninput: e => { set.mischief = +e.target.value; send("mischief", set.mischief); fill(); }, onchange: () => send("save") });
+  const mischief = h("div.row#mischief", {}, h("div", {}, level, h("div#levels", {}, ...W.levels.map((name, i) => h("button", { textContent: name, tabIndex: -1, onclick: () => { level.value = i; level.oninput({ target: level }); send("save"); } }))), h("p.note#level-note"), h("p.note#level-out")));
   const behaviour = h("div.page", {},
-    h("div.card", {}, toggle("free", W.free, W.free_note)),
+    h("div.card", {}, toggle("free", W.free, W.free_note), mischief),
     place,
     h("div.card", {}, toggle("yarn", lights ? W.lights : W.yarn, lights ? W.lights_note : W.yarn_note), toggle("hide", W.hide, W.hide_note)));
   const computer = h("div.page", {},
@@ -57,6 +59,8 @@ function fill() {
   const s = $("#size"); if (document.activeElement !== s || !held) s.value = set.size; s.style.setProperty("--at", (s.value - 40) / 1.6 + "%"); $("output").textContent = (held ? s.value : set.size) + "%";
   const f = $("#distance"), d = $("#dial"), side = W.sides[Math.round(set.side / 45) % 8], where = set.loose ? W.place_loose : set.distance ? side : W.on_arrow; f.value = set.distance; f.style.setProperty("--at", set.distance / 1.6 + "%"); $("#far").textContent = set.distance + " px";
   const a = set.side * Math.PI / 180, r = set.distance ? 41 : 0; $("#thumb").style.translate = `${Math.sin(a) * r}px ${-Math.cos(a) * r}px`; d.ariaValueNow = set.side; d.ariaValueText = where;
+  const l = $("#level"), key = set.keys[3]; $("#mischief").hidden = !set.free; l.value = set.mischief; l.style.setProperty("--at", set.mischief * 50 + "%"); l.ariaValueText = W.levels[set.mischief]; [...$("#levels").children].forEach((b, i) => b.classList.toggle("on", i === set.mischief));
+  $("#level-note").textContent = W.level_notes[set.mischief]; $("#level-out").textContent = set.mischief ? (key ? W.level_out.replace("{key}", keyNames(key).map(k => k.textContent || k).join("")) : W.level_out_tray) + " " + W.level_never : "";
   // With the arrow hidden, the owl is the pointer and cannot stand beside it.
   const still = set.hide || set.loose; $("#place").classList.toggle("off", set.hide); d.classList.toggle("still", still); d.classList.toggle("any", set.loose); $("#spot").checked = !set.loose; f.disabled = $("#spot").disabled = set.hide; d.ariaDisabled = still; d.tabIndex = still ? -1 : 0; $("#place-note").textContent = set.hide ? W.place_off : set.free ? W.place_free : set.loose ? where : set.distance ? side : W.place_hint;
   document.querySelectorAll(".key").forEach((b, i) => { if (b.classList.contains("on")) return; b.replaceChildren(...keyNames(set.keys[i])); b.classList.toggle("empty", !set.keys[i]); b.nextSibling.hidden = !set.keys[i]; });

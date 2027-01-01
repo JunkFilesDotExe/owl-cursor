@@ -56,7 +56,8 @@ impl App {
             if name == what { if is != on { self.chosen(pick); } return; }
         }
         match what {
-            "colour" if first < THEMES.len() => self.chosen(id::THEME + first), "language" if first < lang::CHOICES.len() => self.chosen(id::LANG + first),
+            "colour" if first < THEMES.len() => self.chosen(id::THEME + first), "mischief" if first < LEVELS.len() => if self.set.mischief != first { self.chosen(id::MISCHIEF + first) },
+            "language" if first < lang::CHOICES.len() => self.chosen(id::LANG + first),
             "distance" if first <= FARTHEST as usize => { self.set.distance = first as u16; self.ring.show(); } "side" if first < 360 => { self.set.side = first as u16; self.ring.show(); }
             "size" if (40..=200).contains(&first) => self.set.scale = first as f32 / 100.0, "save" => self.save(),
             // While the keys go into a box they are not meant yet.
@@ -76,8 +77,8 @@ impl App {
         if self.page.is_none() { return; } let _ = self.meter.look();
         let l = lang::resolve(self.set.lang); let w = l.words(); let now = self.holiday.now(); let s = &self.set;
         let answer = match self.asked { None => String::new(), Some(Answer::Asking) => w.answers[0].into(), Some(Answer::Newest) => w.answers[1].into(), Some(Answer::Silence) => w.answers[2].into(), Some(Answer::Newer(v)) => (w.is_here)(&v.to_string()) };
-        let text = format!("{{\"version\":\"{}\",\"lang\":\"{}\",\"choice\":{},\"colour\":{},\"size\":{:.0},\"yarn\":{},\"free\":{},\"hide\":{},\"distance\":{},\"side\":{},\"loose\":{},\"holidays\":{},\"auto\":{},\"check\":{},\"fast\":{},\"smooth\":{},\"card\":{},\"keys\":[{},{},{}],\"taken\":{},\"answer\":{},\"asking\":{},\"cost\":{},\"hat\":{},\"festive\":{},\"hour\":{},\"install\":\"{}\"}}",
-            env!("CARGO_PKG_VERSION"), if l == lang::Lang::Ru { "ru" } else { "en" }, s.lang, s.theme, s.scale * 100.0, s.yarn, s.free, s.hide_arrow, s.distance, s.side, s.loose, s.holidays, autostart(), s.check_updates, s.fast, s.smooth, s.card, s.keys[0], s.keys[1], s.keys[2], self.keys_taken.contains(&true), quoted(&answer), self.asked == Some(Answer::Asking), quoted(&self.cost_text()), self.owl.hat as u8, now.festive(), (now.second / 3600.0) as u32,
+        let text = format!("{{\"version\":\"{}\",\"lang\":\"{}\",\"choice\":{},\"colour\":{},\"size\":{:.0},\"yarn\":{},\"free\":{},\"mischief\":{},\"hide\":{},\"distance\":{},\"side\":{},\"loose\":{},\"holidays\":{},\"auto\":{},\"check\":{},\"fast\":{},\"smooth\":{},\"card\":{},\"keys\":[{},{},{},{}],\"taken\":{},\"answer\":{},\"asking\":{},\"cost\":{},\"hat\":{},\"festive\":{},\"hour\":{},\"install\":\"{}\"}}",
+            env!("CARGO_PKG_VERSION"), if l == lang::Lang::Ru { "ru" } else { "en" }, s.lang, s.theme, s.scale * 100.0, s.yarn, s.free, s.mischief, s.hide_arrow, s.distance, s.side, s.loose, s.holidays, autostart(), s.check_updates, s.fast, s.smooth, s.card, s.keys[0], s.keys[1], s.keys[2], s.keys[3], self.keys_taken.contains(&true), quoted(&answer), self.asked == Some(Answer::Asking), quoted(&self.cost_text()), self.owl.hat as u8, now.festive(), (now.second / 3600.0) as u32,
             if self.dev.again && !s.settled { "ask" } else if super::install::is_this_it() { "done" } else if self.install_failed { "failed" } else if s.settled { "offer" } else { "ask" });
         let p = self.page.as_mut().unwrap(); if p.told != text { let _ = p.to.send(text.clone()); p.told = text; }
     }
